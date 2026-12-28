@@ -1,0 +1,12 @@
+name: Real chat check
+on: { push: { branches: [realchat-check] } }
+permissions: { contents: read }
+jobs:
+  chat:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install --break-system-packages -q playwright
+      - run: |
+          node server.js > server.log 2>&1 &
+          sleep 2; python3 tests/realchat_once.py
