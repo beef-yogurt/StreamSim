@@ -33,7 +33,13 @@ Then on GitHub open **Actions → Release → Run workflow**. It runs the tests,
 builds `streamsim-vX.Y.Z.zip`, creates the tag, and publishes it on the Releases
 page with the changelog entry as notes. Pushing a `vX.Y.Z` tag does the same.
 
-**Every build, no exceptions:** update the GitHub repo description to match
-what the program does now, and update/add README images explaining the new
-parts (docs/*.png + demo.gif). A release whose page still describes the old
-version is not done.
+**Every build, no exceptions:** the GitHub page describes the current version.
+
+- **Pictures** update themselves. After a push that changes the app, the
+  *Update pictures* workflow opens StreamSim, retakes every screenshot, rebuilds
+  the "New in vX" card from the changelog's Highlights, and commits them.
+- **Highlights**: each version's changelog entry needs up to four lines like
+  `- **Name**: one or two sentences`.
+- **Description**: edit `.github/description.txt` and set the same text on the
+  repo (About, gear icon). GitHub does not let workflows change it, so the
+  workflow fails with a reminder when the two differ.

@@ -1,0 +1,1 @@
+Practice streaming with your own simulated audience. Stream OBS in and a local crowd watches your screen, hears your mic, remembers the last 5 minutes and chats back. Tabbed live controls, OBS overlay, polls, raids, game packs, 4 languages, phone companion, plugins. Free, no account, always labeled as simulated.

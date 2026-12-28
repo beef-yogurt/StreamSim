@@ -4,6 +4,12 @@
 
 ![New in v1.5.0](docs/v150.png)
 
+**Highlights**
+- **Tabbed controls**: Four tabs instead of one long page, with what you need live up front. Scroll up in chat and it waits for you.
+- **Better chat**: Fewer repeated lines, typos that match their corrections, fuller Spanish, Portuguese and German, and plugin emotes.
+- **Steadier**: No more crash on a bad address or runaway ffmpeg. Long streams stay fast, and Twitch chat reconnects itself.
+- **Safer**: Other websites and devices cannot drive StreamSim, and exports leave out your API key.
+
 **New**
 - Controls are grouped into four tabs instead of one long page.
 - Scroll up in chat to read; it holds still and shows how many messages you missed.

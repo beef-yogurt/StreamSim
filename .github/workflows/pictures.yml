@@ -1,0 +1,39 @@
+name: Update pictures
+
+# Keeps the README pictures showing the current app.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["public/**", "server.js", "CHANGELOG.md", "tools/**", ".github/description.txt", ".github/workflows/pictures.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pictures
+  cancel-in-progress: true
+
+jobs:
+  pictures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: sudo apt-get update -qq && sudo apt-get install -yqq fonts-noto-color-emoji fonts-dejavu-core fonts-inter
+      - run: pip install --break-system-packages -q playwright pillow
+      - run: python3 tools/update_pictures.py
+      - name: Commit new pictures
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs README.md
+          git diff --cached --quiet && exit 0
+          git commit -qm "Update pictures" && git pull -q --rebase origin main && git push
+      - name: Check the repo description
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          LIVE=$(gh api "repos/$GITHUB_REPOSITORY" -q .description)
+          [ "$LIVE" = "$(cat .github/description.txt)" ] || { echo "::error::The repo description differs from .github/description.txt. Update it under About on the repo page."; exit 1; }

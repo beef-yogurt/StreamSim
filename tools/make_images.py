@@ -1,8 +1,9 @@
-"""Regenerate README explainer images. Every build: add a vXXX.png card here.
+"""Regenerate README explainer cards. The "New in vX" card is built from the
+Highlights in CHANGELOG.md; real screenshots come from update_pictures.py.
 Text is wrapped by measured pixel width and headings auto-shrink, so nothing
 ever spills out of its card. Card height fits its content."""
 from PIL import Image, ImageDraw, ImageFont
-import os
+import os, re
 D = os.path.join(os.path.dirname(__file__), '..', 'docs')
 FB = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
 FR = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'
@@ -75,57 +76,6 @@ def banner():
         d.text((x+44,499),c,font=font(22),fill=WH); x+=w+18
     save(im,'banner.png')
 
-def themes():
-    im=Image.new('RGB',(1280,720),(10,10,14)); d=ImageDraw.Draw(im)
-    sets=[('Twitch',PUR,(24,24,27)),('YouTube',RD,(24,24,24)),('Kick',GR,(16,20,16)),('Midnight',CY,(16,22,36))]
-    msgs=[('ruby2002',PK,'that play a minute ago??'),('sleepyfrog',CY,'chat is moving today'),
-          ('itsalex',(80,160,255),'when you said "finish the Civic" I felt that'),
-          ('boostdrift42',OR,'W W W'),('mod_sarah',GR,'remember to hydrate everyone')]
-    for i,(name,col,bg) in enumerate(sets):
-        x=24+i*314; w=290
-        d.rounded_rectangle([x,24,x+w,696],16,fill=bg,outline=col,width=2)
-        d.text((x+24,44),name,font=font(34),fill=WH)
-        d.rounded_rectangle([x+24,100,x+124,140],8,fill=(220,30,30))
-        d.ellipse([x+38,113,x+52,127],fill=WH); d.text((x+60,108),'LIVE',font=font(20),fill=WH)
-        d.ellipse([x+142,113,x+158,129],fill=col); d.text((x+166,106),'12,483',font=font(22),fill=col)
-        yy=176
-        for j in range(4):
-            user,uc,msg=msgs[(i+j)%len(msgs)]
-            d.text((x+24,yy),user+':',font=font(19),fill=uc)
-            uw=d.textlength(user+': ',font=font(19))
-            lines=wrap_px(d,msg,font(19,False),w-48-uw)
-            d.text((x+24+uw,yy),lines[0],font=font(19,False),fill=WH)
-            yy+=28
-            for line in lines[1:]:
-                d.text((x+40,yy),line,font=font(19,False),fill=WH); yy+=28
-            yy+=26
-        d.rounded_rectangle([x+24,624,x+164,672],10,fill=col)
-        tc=(10,10,10) if col==GR else WH
-        d.text((x+48,636),'Follow',font=font(21),fill=tc)
-    save(im,'themes.png')
-
-def overlay():
-    im,d=canvas()
-    t='your game here'; f=font(52)
-    d.text(((1280-d.textlength(t,font=f))/2,240),t,font=f,fill=WH)
-    msgs=[('ruby2002',PK,'that play a minute ago??'),('sleepyfrog',CY,'chat is moving today'),
-          ('itsalex',(80,160,255),'when you said "finish the Civic" I felt that'),
-          ('boostdrift42',OR,'W W W'),('mod_sarah',GR,'remember to hydrate everyone'),
-          ('quietlurker99',MU,'been here an hour, no regrets')]
-    yy=400
-    for user,uc,msg in msgs:
-        f=font(21,False)
-        w=d.textlength(user+': ',font=font(21))+d.textlength(msg,font=f)+48
-        d.rounded_rectangle([24,yy,24+w,yy+40],9,fill=(0,0,0))
-        d.text((40,yy+8),user+':',font=font(21),fill=uc)
-        d.text((40+d.textlength(user+': ',font=font(21)),yy+8),msg,font=f,fill=WH)
-        yy+=48
-    label='AI SIMULATED CHAT'; f=font(13)
-    w=d.textlength(label,font=f)+22
-    d.rounded_rectangle([1280-24-w,720-44,1280-24,720-14],15,fill=(0,0,0))
-    d.text((1280-24-w+11,720-37),label,font=f,fill=(200,196,215))
-    save(im,'overlay.png')
-
 def how():
     im,d=canvas(); y0=title(d,'How StreamSim works','Your stream goes in. A crowd that watches it comes out.')
     steps=[('1 · OBS','Stream to localhost RTMP, key: stream',PUR),
@@ -146,39 +96,23 @@ def how():
         yy+=48; d.text((64,yy),line,font=font(24,False),fill=MU)
     save(im,'how-it-works.png')
 
-def demo():
-    msgs=[('mike1998',CY,'wait it says BOSS FIGHT - PHASE 2 on screen rn'),
-          ('sarah_coffee',PK,'the orange glow in this arena is immaculate'),
-          ('xcoffeechrisXx',GR,'still thinking about that huge play a minute ago'),
-          ('erinpearl933',OR,'when you said "finish the Civic this year" I felt that'),
-          ('quiet_reef',(160,110,255),'boss arc is officially canon chat'),
-          ('tyler99',CY,'CLIP IT'),
-          ('Paige_pixel',PK,'first time here, found this randomly and I am staying')]
-    frames=[]
-    for n in range(1,len(msgs)+1):
-        im=Image.new('RGB',(900,620),(24,18,44)); d=ImageDraw.Draw(im)
-        d.rounded_rectangle([24,24,876,596],18,fill=(14,14,20),outline=(62,52,96),width=2)
-        d.text((52,48),'Stream Chat',font=font(30),fill=WH)
-        label='AI SIMULATED'; f=font(18); w=d.textlength(label,font=f)+36
-        d.rounded_rectangle([876-28-w,44,876-28,88],10,fill=PUR)
-        d.text((876-28-w+18,55),label,font=f,fill=WH)
-        yy=118
-        for user,uc,msg in msgs[:n]:
-            d.text((52,yy),user+':',font=font(22),fill=uc)
-            uw=d.textlength(user+': ',font=font(22))
-            lines=wrap_px(d,msg,font(22,False),876-52-28-uw)
-            d.text((52+uw,yy),lines[0],font=font(22,False),fill=WH); yy+=32
-            for line in lines[1:]:
-                d.text((76,yy),line,font=font(22,False),fill=WH); yy+=32
-            yy+=14
-        frames.append(im)
-    frames[0].save(os.path.join(D,'demo.gif'),save_all=True,append_images=frames[1:],duration=900,loop=0)
-    print('demo.gif')
+def app_version():
+    src=open(os.path.join(D,'..','server.js'),encoding='utf8').read()
+    return re.search(r"^const VERSION = '([\d.]+)'",src,re.M).group(1)
+def whats_new():
+    v=app_version()
+    log=open(os.path.join(D,'..','CHANGELOG.md'),encoding='utf8').read()
+    m=re.search(r'^## v'+re.escape(v)+r'\n(.*?)(?=^## |\Z)',log,re.M|re.S)
+    items=re.findall(r'^- \*\*(.+?)\*\*: (.+)$',m.group(1),re.M)[:4] if m else []
+    if not items: raise SystemExit(f'CHANGELOG.md needs a "## v{v}" section with Highlights written as "- **Name**: text"')
+    accents=[PUR,PK,CY,GR]
+    grid('v'+v.replace('.','')+'.png','New in v'+v,'Full list in the changelog.',
+         [(h,b,accents[i]) for i,(h,b) in enumerate(items)],cols=2 if len(items)!=3 else 3)
 
-if __name__ == '__main__':
-    banner(); themes(); overlay(); how(); demo()
+def main():
+    banner(); how(); whats_new()
     grid('setup.png','Set up in 3 minutes','Windows, Mac, Linux, or Docker.',[
-        ('1 · Download','Grab the zip from Releases, unzip anywhere, run start.bat (Windows) or start.sh (Mac/Linux). Node + ffmpeg install themselves privately.',PUR),
+        ('1 · Download','Grab the zip from Releases, unzip anywhere, run start.bat (Windows) or start.sh (Mac/Linux). On Windows, Node and ffmpeg install themselves privately.',PUR),
         ('2 · Point OBS at it','OBS Settings, Stream, Custom: server rtmp://localhost:1935/live, key stream. Or use Virtual Camera, screen share, or the built-in demo scene.',CY),
         ('3 · Go live','Pick a theme, set your viewer count, name your stream. Add the overlay URL as an OBS Browser Source and practice like it is real.',GR)])
     grid('memory.png','Chat that actually watches','Anchored to your screen and your words, not random filler.',[
@@ -211,11 +145,6 @@ if __name__ == '__main__':
     grid('v141.png','New in v1.4.1','Quieter overlay label, README images fixed.',[
         ('Tiny corner label','The simulated-chat label is now a small, low-opacity pill in the bottom corner. Still readable, out of the way.',PUR),
         ('Images that load','README image URLs cache-busted so GitHub serves fresh copies instead of stale broken ones.',GR)],cols=2)
-    grid('v150.png','New in v1.5.0','A tidier app, a more believable crowd, and a long list of fixes.',[
-        ('Tabbed controls','Four tabs instead of one long page, with what you need live up front. Scroll up in chat and it waits for you.',PUR),
-        ('Better chat','Fewer repeated lines, typos that match their corrections, fuller Spanish, Portuguese and German, and plugin emotes.',PK),
-        ('Steadier','No more crash on a bad address or runaway ffmpeg. Long streams stay fast, and Twitch chat reconnects itself.',CY),
-        ('Safer','Other websites and devices cannot drive StreamSim, and exports leave out your API key.',GR)],cols=2)
-    grid('v142.png','New in v1.4.2','Overlay is just chat again.',[
-        ('Chat only','The OBS overlay shows chat and nothing else — no viewer count, pinned box, or alert banners, like the first versions.',PUR),
-        ('Alerts still in app','Follows, subs, raids and hype still show in the main window and play sounds there. The overlay stays clean.',GR)],cols=2)
+
+if __name__ == '__main__':
+    main()
