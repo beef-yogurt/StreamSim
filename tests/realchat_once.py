@@ -1,31 +1,30 @@
-# Connects to busy public channels, read-only. Prints counts and shapes, never what people wrote.
-import json, urllib.request
+# Finds a live Kick channel and counts messages. Never prints what people wrote.
+import json, subprocess
 from playwright.sync_api import sync_playwright
+def get(u):
+    return subprocess.run(['node','-e',"fetch(process.argv[1],{headers:{'User-Agent':'StreamSim (local simulated audience)',Accept:'application/json'}}).then(async r=>console.log(await r.text())).catch(e=>console.log('{}'))",u],capture_output=True,text=True).stdout
+live=[]
+for u in ['https://kick.com/stream/livestreams/en?page=1&limit=20&sort=desc','https://web.kick.com/api/v1/livestreams?limit=20&sort=viewer_count_desc','https://kick.com/stream/featured-livestreams/en?page=1']:
+    t=get(u)
+    try: d=json.loads(t)
+    except Exception: print('kick list not json'); continue
+    def walk(x):
+        if isinstance(x,dict):
+            c=x.get('channel')
+            if isinstance(c,dict) and c.get('slug'): live.append(c['slug'])
+            for v in x.values(): walk(v)
+        elif isinstance(x,list):
+            for v in x: walk(v)
+    walk(d); print('kick live found',len(live))
+    if live: break
 with sync_playwright() as p:
-    page = p.chromium.launch(channel='chrome').new_page(); errs = []
-    page.on('pageerror', lambda e: errs.append(str(e)))
+    page = p.chromium.launch(channel='chrome').new_page(); errs=[]; page.on('pageerror', lambda e: errs.append(str(e)))
     page.goto('http://localhost:8787/'); page.click('#settingsBtn'); page.click('[data-tab=connect]')
-    count = "document.querySelectorAll('#chat .msg.real').length"
-    for ch in ['hasanabi', 'forsen', 'zackrawrr', 'tarik', 'gaules', 'ibai']:
-        page.evaluate("chatEl.innerHTML=''; chatLog.length=0")
-        page.fill('#twitchChannel', 'https://www.twitch.tv/' + ch); page.click('#twitchConnect'); page.wait_for_timeout(15000)
-        print('twitch', ch, '|', page.inner_text('#twitchStatus')[:60], '| real messages:', page.evaluate(count))
-        page.click('#twitchConnect')
-        if page.evaluate(count) > 3: break
-    print('after disconnect:', page.inner_text('#twitchStatus'), '|', page.inner_text('#twitchConnect'))
-    # drop the connection the way a flaky network would, and see it come back
-    page.click('#twitchConnect'); page.wait_for_timeout(5000); page.evaluate('twitchWs.close()'); page.wait_for_timeout(1000)
-    print('dropped:', page.inner_text('#twitchStatus')); page.wait_for_timeout(9000); print('back:', page.inner_text('#twitchStatus')[:40]); page.click('#twitchConnect')
-    for ch in ['xqc', 'trainwreckstv', 'adinross', 'amouranth']:
-        r = page.evaluate("ch => fetch('/api/kick?channel=' + ch).then(async r => [r.status, (await r.text()).slice(0, 160)])", ch); print('kick api', ch, r[0], 'current key from kick:', '"current":true' in r[1])
-        page.evaluate("chatEl.innerHTML=''; chatLog.length=0")
-        page.fill('#kickChannel', ch); page.click('#kickConnect'); page.wait_for_timeout(15000)
-        n = page.evaluate(count); print('kick', ch, '|', page.inner_text('#kickStatus')[:80], '| real messages:', n)
-        if page.inner_text('#kickConnect') == 'Disconnect': page.click('#kickConnect')
-        if n > 3: break
-    page.click('#kickConnect') if page.inner_text('#kickConnect') == 'Connect' else None
-    page.wait_for_timeout(6000); page.evaluate('kickWs && kickWs.close()'); page.wait_for_timeout(800); print('kick dropped:', page.inner_text('#kickStatus')); page.wait_for_timeout(9000); print('kick back:', page.inner_text('#kickStatus')[:40]); page.click('#kickConnect')
-    page.fill('#kickChannel', 'nobody-has-this-name-928374'); page.click('#kickConnect'); page.wait_for_timeout(4000); print('kick wrong name:', page.inner_text('#kickStatus'))
-    page.click('details summary >> nth=0')
-    page.fill('#ytVideo', 'https://www.youtube.com/watch?v=jfKfPfyJRdk'); page.fill('#ytKey', 'not-a-real-key'); page.click('#ytConnect'); page.wait_for_timeout(4000)
-    print('youtube with a bad key:', page.inner_text('#ytStatus')[:140]); print('errors', errs)
+    ov = page.context.new_page(); ov.goto('http://localhost:8787/overlay.html'); page.bring_to_front()
+    for ch in list(dict.fromkeys(live))[:6]:
+        page.fill('#kickChannel', 'https://kick.com/'+ch); page.click('#kickConnect'); page.wait_for_timeout(20000)
+        n=page.evaluate("document.querySelectorAll('#chat .msg.real').length"); raw=page.evaluate("[...document.querySelectorAll('#chat .msg.real')].some(m=>m.textContent.includes('[emote:'))")
+        print('kick live channel | synced:', 'Synced' in page.inner_text('#kickStatus'), '| real messages:', n, '| raw emote codes:', raw, '| in overlay:', ov.locator('.msg.real').count())
+        page.click('#kickConnect')
+        if n>3: break
+    print('errors',errs)
