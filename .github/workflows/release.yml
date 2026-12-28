@@ -1,9 +1,12 @@
 name: Release
 
-# Push a version tag (e.g. v1.2.0) and this builds the download zip and
-# publishes a GitHub Release with it attached — the Releases page stays
-# current on its own.
+# Two ways to publish:
+#  1. On GitHub: Actions > Release > Run workflow. Uses the version in server.js.
+#  2. Push a version tag, e.g. v1.5.0.
+# Either way this runs the tests, builds the download zip and publishes the
+# GitHub Release that one-click update reads.
 on:
+  workflow_dispatch:
   push:
     tags:
       - "v*"
@@ -11,26 +14,50 @@ on:
 permissions:
   contents: write
 
+concurrency: release
+
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(sed -n "s/^const VERSION = '\([0-9.]*\)';.*/\1/p" server.js)
+          test -n "$VERSION" || { echo "::error::No version found in server.js"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "$GITHUB_REF_NAME" = "v$VERSION" ] || { echo "::error::Tag $GITHUB_REF_NAME does not match version $VERSION in server.js"; exit 1; }
+          else
+            [ "$GITHUB_REF_NAME" = main ] || { echo "::error::Run this from main"; exit 1; }
+            if gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "::error::v$VERSION is already released. Bump the version first."; exit 1
+            fi
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
       - name: Run tests
         run: node tests/memory.test.js && node tests/server.test.js
 
-      - name: Build zip
+      - name: Build zip and notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          mkdir -p "dist/StreamSim"
-          cp -r server.js start.bat start.sh start-desktop.bat README.md LICENSE public plugins desktop "dist/StreamSim/"
           mkdir -p "dist/StreamSim/stream"
-          cd dist && zip -r "../streamsim-v${VERSION}.zip" StreamSim
+          cp -r server.js start.bat start.sh start-desktop.bat README.md LICENSE public plugins desktop "dist/StreamSim/"
+          (cd dist && zip -qr "../streamsim-v${VERSION}.zip" StreamSim)
+          awk -v h="## v$VERSION" '$0==h{on=1;next} /^## /{on=0} on && !/^!\[/' CHANGELOG.md > notes.md
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          name: StreamSim ${{ github.ref_name }}
+          tag_name: v${{ steps.version.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: StreamSim v${{ steps.version.outputs.version }}
+          body_path: notes.md
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: streamsim-*.zip

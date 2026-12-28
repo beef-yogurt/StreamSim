@@ -189,8 +189,8 @@ on this PC. API keys likewise — they're sent only to the endpoint you pick.
 Zero npm dependencies. `node server.js` runs everything; `node
 tests/memory.test.js` and `node tests/server.test.js` run the tests. See
 [CONTRIBUTING.md](CONTRIBUTING.md) — including the ground rules that keep
-StreamSim simulated-and-labeled. Releases are automated: pushing a `v*` tag
-builds the zip and publishes it on the Releases page.
+StreamSim simulated-and-labeled. Releases are automated: **Actions →
+Release → Run workflow** builds the zip and publishes it on the Releases page.
 
 ## License
 

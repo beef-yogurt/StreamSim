@@ -28,9 +28,10 @@ Thanks for helping make the fake crowd feel more real.
 ## Releases
 
 Bump the version in `server.js`, `public/app.js` and `desktop/package.json`
-(the tests fail if they disagree), add a `CHANGELOG.md` entry, commit, then tag:
-`git tag v1.2.0 && git push --tags`. The Release workflow runs the tests,
-builds `streamsim-vX.Y.Z.zip`, and publishes it on the Releases page.
+(the tests fail if they disagree), add a `CHANGELOG.md` entry, commit and push to `main`.
+Then on GitHub open **Actions → Release → Run workflow**. It runs the tests,
+builds `streamsim-vX.Y.Z.zip`, creates the tag, and publishes it on the Releases
+page with the changelog entry as notes. Pushing a `vX.Y.Z` tag does the same.
 
 **Every build, no exceptions:** update the GitHub repo description to match
 what the program does now, and update/add README images explaining the new
