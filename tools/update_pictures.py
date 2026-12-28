@@ -35,31 +35,40 @@ def capture():
             except OSError: time.sleep(0.2)
         with sync_playwright() as p:
             browser = p.chromium.launch(channel='chrome')
-            ctx = browser.new_context(viewport={'width': 1440, 'height': 1300}, timezone_id='America/New_York')
+            ctx = browser.new_context(viewport={'width': 1440, 'height': 900}, timezone_id='America/New_York')
             # GitHub stats and update text change on their own; keep them out of pictures
             ctx.route('https://**', lambda r: r.abort())
+            # Same first screen everywhere, whether or not this machine has ffmpeg
+            ctx.route('**/api/status', lambda r: r.fulfill(json={'ingest': 'waiting', 'rtmp': 'rtmp://localhost:1935/live'}))
             page = ctx.new_page()
             errors = []
             page.on('pageerror', lambda e: errors.append(str(e)))
             page.goto(URL)
-            page.fill('#streamTitle', 'boss attempts until we win or cry')
-            page.locator('.controls').screenshot(path=os.path.join(DOCS, 'controls.png'))
-            print('controls.png')
+            page.wait_for_timeout(1500)
+            save(shot(page), 'start.png')
 
-            page.set_viewport_size({'width': 1440, 'height': 900})
             page.evaluate('setTarget(1200)')
+            token = page.evaluate("fetch('/api/control-token').then((r) => r.json()).then((d) => d.token)")
+            phone, dock = ctx.new_page(), ctx.new_page()
+            phone.set_viewport_size({'width': 390, 'height': 800})
+            phone.goto(URL + '/mobile.html?token=' + token)
+            dock.set_viewport_size({'width': 420, 'height': 800})
+            dock.goto(URL + '/dock.html')
             overlay = ctx.new_page()
             overlay.set_viewport_size({'width': 420, 'height': 675})
             overlay.goto(URL + '/overlay.html')
             page.bring_to_front()
             page.click('[data-src=demo]')
-            page.click('#demoStart')
-            page.evaluate('scrollTo(0, 0)')
+            page.fill('#streamTitle', 'boss attempts until we win or cry')
+            page.evaluate('document.activeElement.blur()')
             page.wait_for_function("demoPhase === 'fight' && S.stats.msgs > 50", timeout=90000)
             page.wait_for_timeout(2500)
             # Alerts sit over the scene title, so wait them out
             page.evaluate("alertQueue.length = 0; $('#alertBox').hidden = true")
             save(shot(page), 'screenshot.png')
+            page.click('#moreBtn')
+            save(shot(page).crop((0, 100, 1080, 900)), 'controls.png')
+            page.keyboard.press('Escape')
 
             # The overlay on top of the scene it would sit on in OBS
             pixels = page.evaluate("$('#demoCanvas').toDataURL('image/png').split(',')[1]")
@@ -68,6 +77,11 @@ def capture():
             chat = Image.open(io.BytesIO(overlay.screenshot(omit_background=True, animations='disabled'))).convert('RGBA')
             scene.paste(chat, (1200 - 420, 0), chat)
             save(scene, 'overlay.png')
+
+            sheet = Image.new('RGB', (890, 860), (52, 50, 62))
+            sheet.paste(shot(phone), (30, 30)); sheet.paste(shot(dock), (440, 30))
+            save(sheet, 'remotes.png')
+            page.bring_to_front()
 
             frames = []
             for _ in range(14):

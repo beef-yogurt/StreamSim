@@ -2,7 +2,7 @@ const fs = require('fs');
 function makeEl() {
   const el = {
     children: [], style: { setProperty() {} }, dataset: {}, hidden: false, value: '', textContent: '', innerHTML: '',
-    classList: { toggle() {}, add() {}, remove() {} },
+    classList: { toggle() {}, add() {}, remove() {} }, setAttribute() {}, querySelector: () => makeEl(), querySelectorAll: () => [],
     addEventListener() {}, appendChild(c) { this.children.push(c); return c; },
     removeChild(c) { this.children = this.children.filter(x => x !== c); },
     get firstChild() { return this.children[0]; },
@@ -18,6 +18,7 @@ global.document = {
   documentElement: makeEl(),
   querySelector: (s) => els[s] || (els[s] = makeEl()),
   querySelectorAll: () => [],
+  addEventListener() {},
   createElement: () => makeEl(),
 };
 global.window = global;
@@ -148,6 +149,7 @@ src += `
   assert(Array.from({ length: 300 }, anyEmote).includes('cozyW') && emoteChipify('cozyW').includes('emoteChip'), 'plugin emotes are used');
   removePlugin('E'); assert(!pluginEmotes().includes('cozyW'), 'plugins can be removed');
   S.target = 0; S.viewers = 0;
+  assert(readable('#b22222') !== '#b22222' && readable('#ffd700') === '#ffd700', 'dark names are lifted, bright ones left alone');
   console.log('ALL TESTS PASSED');
   process.exit(0);
 })();`;

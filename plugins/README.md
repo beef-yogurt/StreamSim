@@ -1,7 +1,7 @@
 # StreamSim plugins
 
 A plugin is a single JSON file. Install it in the app under
-**Data & updates → Channel, plugins & phone → Install plugin (JSON)**.
+**Settings → Phone and backup → Install plugin**.
 
 ```json
 {

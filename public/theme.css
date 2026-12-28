@@ -1,0 +1,60 @@
+/* Shared by the app, OBS dock, phone remote and channel page */
+@font-face { font-family: Archivo; src: url(vendor/fonts/archivo.woff2) format("woff2");
+  font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+:root, html[data-theme="twitch"] {
+  --bg: #0e0e13; --panel: #18181f; --panel2: #22222c; --key: #2a2a36; --keyEdge: #131319; --border: #33333f;
+  --text: #f2f1f6; --muted: #aeacbb; --accent: #9147ff; --accentHover: #a466ff; --onAccent: #fff;
+  --accentSoft: #2a1d47; --mention: #c4a1ff; --live: #eb0400;
+}
+html[data-theme="youtube"] {
+  --bg: #0f0f0f; --panel: #1a1a1a; --panel2: #272727; --key: #303030; --keyEdge: #121212; --border: #3a3a3a;
+  --text: #f4f4f4; --muted: #b0b0b0; --accent: #e6002e; --accentHover: #ff1f49; --onAccent: #fff;
+  --accentSoft: #3a121b; --mention: #6cb8ff; --live: #e6002e;
+}
+html[data-theme="kick"] {
+  --bg: #0a0d0e; --panel: #14191b; --panel2: #1e2528; --key: #263034; --keyEdge: #0c1011; --border: #303b40;
+  --text: #f3f7f5; --muted: #a2afb4; --accent: #53fc18; --accentHover: #86ff5c; --onAccent: #0a0d0e;
+  --accentSoft: #17330c; --mention: #7dff50; --live: #eb0400;
+}
+html[data-theme="midnight"] {
+  --bg: #0a1020; --panel: #111a2e; --panel2: #1a2742; --key: #223254; --keyEdge: #0b1324; --border: #2c3d63;
+  --text: #ecf1fd; --muted: #9fb0d2; --accent: #3ea6ff; --accentHover: #6dbcff; --onAccent: #06101f;
+  --accentSoft: #15304f; --mention: #8ccbff; --live: #eb0400;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { color-scheme: dark; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.45 Archivo, "Segoe UI", system-ui, sans-serif; }
+button, input, select, textarea { font: inherit; }
+:is(button, a, input, select, textarea, [tabindex]):focus-visible { outline: 2px solid var(--mention); outline-offset: 2px; }
+.btn { display: inline-block; text-decoration: none; }
+button, .btn { background: var(--panel2); border: 1px solid var(--border); color: var(--text); padding: 7px 13px;
+  border-radius: 6px; cursor: pointer; font-weight: 600; white-space: nowrap; }
+button:hover, .btn:hover { border-color: var(--muted); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--onAccent); }
+button.primary:hover { background: var(--accentHover); border-color: var(--accentHover); }
+button:disabled { opacity: .55; cursor: default; }
+a { color: var(--mention); }
+input:not([type]), input[type="text"], input[type="number"], input[type="password"], select, textarea {
+  width: 100%; min-width: 0; background: var(--bg); border: 1px solid var(--border); color: var(--text);
+  padding: 7px 10px; border-radius: 6px; }
+::placeholder { color: var(--muted); opacity: .75; }
+
+/* The deck: keys you press without looking away from the stream */
+.key { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  min-width: 0; padding: 8px 4px; border: 0; border-radius: 9px; background: var(--key); color: var(--text);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.07), 0 4px 0 var(--keyEdge); font-weight: 600; font-size: 12.5px;
+  font-stretch: 92%; line-height: 1.15; white-space: normal; text-align: center; touch-action: manipulation; }
+.key .ico { font-size: 22px; line-height: 1; }
+.key:hover { background: color-mix(in srgb, var(--key) 82%, var(--text)); }
+.key:active, .key.hit { transform: translateY(3px); box-shadow: inset 0 0 0 2px var(--accent), 0 1px 0 var(--keyEdge); }
+.key.on { background: var(--accentSoft); box-shadow: inset 0 0 0 2px var(--accent), 0 4px 0 var(--keyEdge); }
+.key kbd { position: absolute; top: 5px; right: 7px; font: 600 10.5px Archivo, sans-serif; color: var(--muted); }
+
+.msg { padding: 3px 8px; border-radius: 5px; line-height: 1.42; overflow-wrap: anywhere; }
+.msg .name { font-weight: 700; }
+.msg.system { color: var(--muted); text-align: center; padding: 6px; font-size: 13px; }
+.msg.alertMsg { background: var(--accentSoft); margin: 4px 0; padding: 6px 10px; font-weight: 600; }
+.msg .mention { color: var(--mention); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { *, ::before { animation: none !important; transition: none !important; } }

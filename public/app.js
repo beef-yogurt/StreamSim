@@ -1,4 +1,4 @@
-// StreamSim v1.5.0 — simulated audience that watches your stream and chats.
+// StreamSim v1.6.0 — simulated audience that watches your stream and chats.
 'use strict';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -8,6 +8,23 @@ const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const chance = (p) => Math.random() < p;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/* Deck keys: change a key's label and whether it's lit */
+function setKey(id, label, on) {
+  const el = $(id);
+  el.querySelector('.lbl').textContent = label;
+  if (on != null) { el.classList.toggle('on', on); el.setAttribute('aria-pressed', on); }
+}
+/* Dark reds and blues vanish on a dark chat, so lift them (Twitch does the same) */
+const readableCache = {};
+function readable(color) {
+  if (color in readableCache) return readableCache[color];
+  const m = /^#([0-9a-f]{6})$/i.exec(color || '');
+  if (!m) return readableCache[color] = '#c4a1ff';
+  let rgb = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+  const lum = (c) => c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+  while (lum(rgb) < 0.24) rgb = rgb.map((v) => v + (255 - v) * 0.12);
+  return readableCache[color] = '#' + rgb.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+}
 function fmt(n) {
   n = Math.round(n);
   if (n >= 1e6) return (n / 1e6).toFixed(2).replace(/\.?0+$/, '') + 'M';
@@ -15,7 +32,7 @@ function fmt(n) {
   return n.toLocaleString();
 }
 
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.6.0';
 /* Opened from another computer on your network? Add ?token=… (from the mobile
    link) so the server accepts this page. On this PC no token is needed. */
 const ACCESS_TOKEN = new URLSearchParams(location.search).get('token') || '';
@@ -333,7 +350,11 @@ function letGoOfChat() { if (chatEl.scrollTop > 0) { chatLetGoAt = Date.now(); s
 chatEl.addEventListener('wheel', (e) => { if (e.deltaY < 0) letGoOfChat(); }, { passive: true });
 chatEl.addEventListener('touchstart', (e) => { chatTouchY = e.touches[0].clientY; }, { passive: true });
 chatEl.addEventListener('touchmove', (e) => { if (e.touches[0].clientY > chatTouchY + 4) letGoOfChat(); }, { passive: true });
+// Resizing (or a poll opening above) isn't you scrolling: stay at the newest message
+let chatHeight = 0;
+if (window.ResizeObserver) new ResizeObserver(() => { if (chatFollow) chatEl.scrollTop = chatEl.scrollHeight; chatHeight = chatEl.clientHeight; }).observe(chatEl);
 chatEl.addEventListener('scroll', () => {
+  if (chatFollow && chatEl.clientHeight !== chatHeight) return;
   const fromBottom = chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight;
   if (fromBottom < 3) { if (Date.now() - chatLetGoAt > 400) setChatFollow(true); } // a late event from the last message isn't you
   else if (chatEl.scrollTop < chatLastTop) setChatFollow(false);
@@ -353,6 +374,7 @@ function broadcast(obj) {
   postJson('/api/overlay/event', obj).catch(() => {});
 }
 function addMsg({ name, color, badge = '', text, kind = '' }) {
+  color = readable(color);
   const div = document.createElement('div');
   div.className = 'msg ' + kind;
   if (kind === 'system') {
@@ -377,6 +399,16 @@ function botSay(bot, text) {
   S.recent.push({ name: bot.name, text, at: Date.now() });
   if (S.recent.length > 30) S.recent.shift();
 }
+let pinTimer = null;
+function showPin(tag, text, ms) {
+  if (activePoll) return; // one notice above chat at a time
+  const pin = $('#pinned');
+  pin.hidden = false;
+  pin.innerHTML = `<div><span class="pinTag">${esc(tag)}</span>${esc(text)}</div><button aria-label="Unpin">✕</button>`;
+  pin.querySelector('button').addEventListener('click', hidePin);
+  clearTimeout(pinTimer); pinTimer = setTimeout(hidePin, ms);
+}
+function hidePin() { clearTimeout(pinTimer); $('#pinned').hidden = true; }
 function systemSay(text) { addMsg({ name: 'StreamSim', color: '#9147ff', text, kind: 'system' }); }
 
 let alertQueue = [], alertShowing = false;
@@ -664,10 +696,9 @@ setInterval(() => {
   S._lastSwell = swell;
   S.viewers = Math.max(0, S.viewers + drift + noise + S.hype * S.target * 0.004);
   $('#viewerCount').textContent = fmt(S.viewers);
-  $('#channelViewers').textContent = fmt(S.viewers);
   broadcast({ type: 'viewers', n: Math.round(S.viewers) });
   const active = Math.min(Math.round(S.viewers), bots.filter((b) => b.sessionMsgs > 0).length + randi(3, 18));
-  $('#chatterCount').textContent = S.viewers > 0 ? `${fmt(active)} chatting` : '';
+  $('#chatterCount').textContent = S.viewers > 0 ? `${fmt(active)}` : '0';
   // organic follows / subs / bits, scaled gently with audience size
   const scale = Math.log10(S.viewers + 1);
   if (chance(0.012 * scale)) {
@@ -679,7 +710,7 @@ setInterval(() => {
   if (chance(0.004 * scale * (1 + S.hype))) {
     S.stats.subs++;
     const b = pickBot(); const months = pick([1, 1, 1, 2, 3, 6, 12]);
-    const subMsg = pick([`resubbed for ${months} months! ${pick(['still my favorite stream','here for the long run','worth every penny','this community >>'])}`, `just subscribed! ${pick(['take my money','finally subbed, been lurking forever','for the vibes'])}`]);
+    const subMsg = pick([`${months > 1 ? `resubbed for ${months} months` : 'just subscribed'}! ${pick(['still my favorite stream','here for the long run','worth every penny','this community >>'])}`, `just subscribed! ${pick(['take my money','finally subbed, been lurking forever','for the vibes'])}`]);
     addMsg({ name: b.name, color: b.color, badge: '⭐', text: subMsg, kind: 'alertMsg' });
     showAlert(`⭐ ${b.name} ${months > 1 ? `resubscribed ×${months}!` : 'just subscribed!'}`, subMsg.split('! ').slice(1).join('! '));
     queueBurst([pick(['W sub','sub hype!!','welcome to the sub club','lets gooo']), emoteSpam()], 4000);
@@ -718,15 +749,34 @@ setInterval(() => {
   const max = Math.max(...S.viewerHistory, 10) * 1.15;
   ctx.beginPath();
   S.viewerHistory.forEach((v, i) => {
-    const x = (i / 89) * c.width, y = c.height - 3 - (v / max) * (c.height - 8);
+    const x = (i / Math.max(1, S.viewerHistory.length - 1)) * c.width, y = c.height - 3 - (v / max) * (c.height - 8);
     i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
   });
   const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#9147ff';
   ctx.strokeStyle = accent; ctx.lineWidth = 2; ctx.stroke();
-  ctx.lineTo((S.viewerHistory.length - 1) / 89 * c.width, c.height); ctx.lineTo(0, c.height); ctx.closePath();
+  ctx.lineTo(c.width, c.height); ctx.lineTo(0, c.height); ctx.closePath();
   ctx.globalAlpha = 0.18; ctx.fillStyle = accent; ctx.fill(); ctx.globalAlpha = 1;
 }, 2000);
 
+/* Until something is live there's nothing to control: show the source question and chat only */
+function showPicker(open) {
+  $('#stagePlaceholder').hidden = !open;
+  $('.stageWrap').classList.toggle('picking', open);
+  $('#closePicker').hidden = !S.live;
+  $('.bar').hidden = open;
+  for (const id of ['#liveBadge', '#uptime', '#endStreamBtn']) $(id).hidden = !S.live;
+  showMore(false);
+}
+function showMore(open) {
+  $('#morePanel').hidden = !open;
+  $('#moreBtn').classList.toggle('on', open);
+  $('#moreBtn').setAttribute('aria-expanded', open);
+}
+$('#moreBtn').addEventListener('click', () => showMore($('#morePanel').hidden));
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#morePanel, #moreBtn')) showMore(false); });
+$('#changeSource').addEventListener('click', () => showPicker(true));
+$('#closePicker').addEventListener('click', () => showPicker(false));
+showPicker(true);
 function setLive(on, label) {
   // A short drop is the same stream; a longer gap starts a new one
   if (on && !S.live && (!S.liveSince || Date.now() - S.offlineAt > 120000)) S.liveSince = Date.now();
@@ -735,7 +785,7 @@ function setLive(on, label) {
   const badge = $('#liveBadge');
   badge.textContent = on ? '● LIVE' : 'OFFLINE';
   badge.classList.toggle('off', !on);
-  $('#stagePlaceholder').style.display = on ? 'none' : 'flex';
+  showPicker(!on);
   if (on && label) systemSay(label);
 }
 
@@ -767,9 +817,9 @@ async function pollRtmp() {
     const was = rtmpLive;
     rtmpLive = st.ingest === 'live';
     $('#rtmpStatus').textContent = rtmpLive
-      ? '🟢 OBS is streaming into StreamSim — chat is watching'
+      ? '🟢 OBS is live. Chat is watching.'
       : st.ingest === 'error' ? '⚠ ' + (st.lastError || 'the OBS listener could not start')
-      : 'waiting for OBS… (hit Start Streaming in OBS)';
+      : 'Waiting for OBS…';
     if (st.rtmp && $('#rtmpUrl').textContent !== st.rtmp) { $('#rtmpUrl').textContent = st.rtmp; $('#rtmpCopy').dataset.copy = st.rtmp; }
     if (rtmpLive && !was && S.source === 'rtmp') { stopStream(); playHls(); setLive(true, '📡 OBS stream connected — chat can see you now'); pushEvent('greeting', 8); }
     if (!rtmpLive && was && S.source === 'rtmp') { setLive(false); systemSay('OBS stream ended. Chat is still here hanging out.'); }
@@ -781,8 +831,8 @@ $$('#sourceTabs button').forEach((btn) => btn.addEventListener('click', () => {
   $$('#sourceTabs button').forEach((b) => b.classList.toggle('active', b === btn));
   S.source = btn.dataset.src;
   ['rtmp', 'cam', 'screen', 'demo'].forEach((k) => { $('#panel-' + k).hidden = k !== S.source; });
-  if (S.source !== 'demo' && demoRunning) { stopStream(); setLive(false); }
   if (S.source === 'rtmp' && rtmpLive) { stopStream(); playHls(); setLive(true); }
+  else if (S.source !== 'rtmp') $(`#${S.source}Start`).click(); // one click to go live
 }));
 
 async function startCamera(deviceId) {
@@ -1036,7 +1086,7 @@ let recognition = null, micOn = false;
 $('#micBtn').addEventListener('click', () => {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { $('#micStatus').textContent = 'Speech recognition needs Chrome. Everything else still works.'; return; }
-  if (micOn) { micOn = false; recognition && recognition.stop(); $('#micBtn').textContent = '🎙 Start listening to me'; $('#micStatus').textContent = 'Mic listener off.'; $('#heardBar').hidden = true; return; }
+  if (micOn) { micOn = false; recognition && recognition.stop(); setKey('#micBtn', 'Mic', false); $('#micStatus').textContent = ''; $('#heardBar').hidden = true; return; }
   recognition = new SR();
   recognition.continuous = true; recognition.interimResults = true; 
   recognition.lang = { es: 'es-ES', pt: 'pt-BR', de: 'de-DE' }[S.language] || 'en-US';
@@ -1050,11 +1100,11 @@ $('#micBtn').addEventListener('click', () => {
   };
   recognition.onend = () => { if (micOn) { try { recognition.start(); } catch {} } };
   recognition.onerror = (e) => { $('#micStatus').textContent = 'Mic: ' + e.error + (e.error === 'not-allowed' ? ' — allow microphone access in Chrome.' : '');
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { micOn = false; $('#micBtn').textContent = '🎙 Start listening to me'; } };
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { micOn = false; setKey('#micBtn', 'Mic', false); } };
   micOn = true;
   try { recognition.start(); } catch {}
-  $('#micBtn').textContent = '⏹ Stop listening';
-  $('#micStatus').textContent = 'Listening… talk normally, chat will react to what you say.';
+  setKey('#micBtn', 'Mic on', true);
+  $('#micStatus').textContent = '';
   systemSay('🎙 Mic listener on — chat can hear ' + nm() + ' now');
 });
 function onStreamerSpeech(text) {
@@ -1178,10 +1228,10 @@ function streamerSay() {
   S.lastTalkAt = Date.now(); S.silenceWarned = false;
   if (text.startsWith('!') && handleCommand(text, nm())) return;
   markQuestionsAnswered();
-  const pin = $('#pinned');
-  pin.hidden = false;
-  pin.innerHTML = `<span class="pinTag">📌 PINNED BY ${esc(nm().toUpperCase())}</span><br>${esc(text)}`;
-  broadcast({ type: 'pin', name: nm(), text });
+  if (isQuestion(text)) { // pin questions while chat answers; ordinary chat lines just scroll by
+    showPin('Pinned by ' + nm(), text, 60000);
+    broadcast({ type: 'pin', name: nm(), text });
+  }
   if (isQuestion(text) || /\bor\b/i.test(text)) answerQuestion(text);
   else {
     for (const [re, lines] of KEYWORD_LINES) if (re.test(text)) { queueBurst([pick(lines), pick(lines)], 4000); return; }
@@ -1330,7 +1380,7 @@ function disconnectTwitch() {
   clearTimeout(twitchTimer);
   const ws = twitchWs;
   twitchWs = null; twitchChannel = ''; twitchRetries = 0;
-  $('#twitchConnect').textContent = 'Connect real chat';
+  $('#twitchConnect').textContent = 'Connect';
   if (ws) { try { ws.close(); } catch {} }
 }
 $('#twitchConnect').addEventListener('click', () => {
@@ -1341,12 +1391,33 @@ $('#twitchConnect').addEventListener('click', () => {
 
 /* ---------------- controls wiring ---------------- */
 function showControls(tab) {
-  if (!$$('#ctlTabs button').some((b) => b.dataset.tab === tab)) tab = 'live';
+  if (!$$('#ctlTabs button').some((b) => b.dataset.tab === tab)) tab = 'audience';
   $$('#ctlTabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   $$('.ctlCard').forEach((c) => { c.hidden = c.dataset.group !== tab; });
+  $('.controls').scrollTop = 0;
   try { localStorage.setItem('streamsim-tab', tab); } catch {}
 }
 $$('#ctlTabs button').forEach((b) => b.addEventListener('click', () => showControls(b.dataset.tab)));
+function showSettings(open, tab) {
+  $('#settings').hidden = !open;
+  $('#settingsBtn').setAttribute('aria-expanded', open);
+  if (tab) showControls(tab);
+  showMore(false);
+}
+$('#settingsBtn').addEventListener('click', () => showSettings($('#settings').hidden));
+$('#closeSettings').addEventListener('click', () => showSettings(false));
+$('#viewersBtn').addEventListener('click', () => showSettings(true, 'audience'));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { showMore(false); showSettings(false); } });
+/* Shortcuts work any time you aren't typing */
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || $('#recapDialog').open) return;
+  if (e.key === '/') { e.preventDefault(); $('#streamerInput').focus(); return; }
+  const btn = $$('[data-key]').find((k) => k.dataset.key === e.key.toUpperCase());
+  if (!btn || !S.live) return;
+  btn.click(); btn.classList.add('hit'); setTimeout(() => btn.classList.remove('hit'), 140);
+});
+$('#viewerExact').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#viewerSet').click(); });
+$('#chantText').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#chantBtn').click(); });
 showControls((() => { try { return localStorage.getItem('streamsim-tab'); } catch { return null; } })());
 const sliderToViewers = (v) => Math.round(Math.pow(10, (v / 100) * 5.3) - 1); // 0 .. ~200K
 const viewersToSlider = (n) => clamp(Math.log10(n + 1) / 5.3 * 100, 0, 100);
@@ -1378,7 +1449,8 @@ $('#familyFriendly').addEventListener('change', (e) => { S.familyFriendly = e.ta
 });
 /* Followers carry over between streams, so the channel page can show growth */
 const followerBase = (() => { try { return parseInt(localStorage.getItem('streamsim-followers'), 10) || 1200; } catch { return 1200; } })();
-const totalFollowers = () => followerBase + S.stats.follows;
+let followersEarned = 0; // from streams ended since the page opened
+const totalFollowers = () => followerBase + followersEarned + S.stats.follows;
 function saveFollowers() { if (restoring) return; try { localStorage.setItem('streamsim-followers', totalFollowers()); } catch {} }
 setInterval(saveFollowers, 30000);
 window.addEventListener('beforeunload', saveFollowers);
@@ -1430,16 +1502,16 @@ $('#streamTitle').addEventListener('input', (e) => { S.title = e.target.value; s
 let following = false;
 $('#followBtn').addEventListener('click', (e) => {
   following = !following;
-  e.target.textContent = following ? '💜 Following' : '💜 Follow';
+  e.target.textContent = following ? 'Following' : 'Follow yourself';
   if (following) {
     S.stats.follows++;
     showAlert(`💜 You followed ${nm()}!`, 'Chat approves of this decision');
     queueBurst(['W follow', 'one of us one of us', 'welcome to the community!!', emoteSpam()], 5000);
   }
 });
-$('#pauseChat').addEventListener('click', (e) => {
+$('#pauseChat').addEventListener('click', () => {
   S.paused = !S.paused;
-  e.target.textContent = S.paused ? '▶ Resume chat' : '⏸ Pause chat';
+  setKey('#pauseChat', S.paused ? 'Paused' : 'Pause chat', S.paused);
   systemSay(S.paused ? 'Chat paused.' : 'Chat resumed — they missed you.');
 });
 $('#raidBtn').addEventListener('click', () => {
@@ -1620,11 +1692,15 @@ function handleCommand(text, fromName) {
 
 let activePoll = null;
 function startPoll(question, optA, optB, kind) {
-  if (activePoll) { $('#pollStatus').textContent = 'A poll is already running — let it finish.'; return; }
+  if (activePoll) { $('#pollStatus').textContent = 'A vote is already running. Let it finish first.'; return; }
   activePoll = { question, optA, optB, kind, votesA: 0, votesB: 0, endsAt: Date.now() + 30000 };
-  const pin = $('#pinned');
-  pin.hidden = false;
-  pin.innerHTML = `<span class="pinTag">📊 ${kind === 'prediction' ? 'PREDICTION' : 'POLL'}</span><br>${esc(question)}<br><b>1.</b> ${esc(optA)} &nbsp; <b>2.</b> ${esc(optB)}`;
+  hidePin(); showMore(false);
+  const live = $('#pollLive');
+  live.hidden = false;
+  live.innerHTML = `<div class="q">${esc(question)}<span></span></div><div class="pollBar">${esc(optA)}<b>0%</b></div><div class="pollBar">${esc(optB)}<b>0%</b></div>`;
+  const [barA, barB] = live.querySelectorAll('.pollBar'), clock = live.querySelector('.q span');
+  const left = setInterval(() => { clock.textContent = activePoll ? Math.max(0, Math.ceil((activePoll.endsAt - Date.now()) / 1000)) + 's' : 'Closed'; }, 250);
+  $('#pollStatus').textContent = '';
   broadcast({ type: 'pin', name: kind === 'prediction' ? 'Prediction' : 'Poll', text: `${question} — 1. ${optA}  2. ${optB}` });
   systemSay(`📊 ${kind === 'prediction' ? 'Prediction' : 'Poll'} started: ${question}`);
   const bias = rand(0.3, 0.7);
@@ -1634,16 +1710,18 @@ function startPoll(question, optA, optB, kind) {
     for (let i = 0; i < n; i++) (chance(bias) ? activePoll.votesA++ : activePoll.votesB++);
     if (chance(0.55)) queueBurst([pick(['1', '2', '1!!', '2 all day', optA, optB, 'voting with my heart: ' + (chance(bias) ? '1' : '2')])], 3000);
     const total = activePoll.votesA + activePoll.votesB || 1;
-    $('#pollStatus').textContent = `${optA}: ${Math.round(activePoll.votesA / total * 100)}% · ${optB}: ${Math.round(activePoll.votesB / total * 100)}% · ${fmt(total)} votes`;
+    const pctA = Math.round(activePoll.votesA / total * 100);
+    for (const [bar, pct] of [[barA, pctA], [barB, 100 - pctA]]) { bar.style.setProperty('--w', pct + '%'); bar.querySelector('b').textContent = pct + '%'; }
     if (Date.now() > activePoll.endsAt) {
       clearInterval(voteTimer);
       const winner = activePoll.votesA >= activePoll.votesB ? optA : optB;
       const pct = Math.round(Math.max(activePoll.votesA, activePoll.votesB) / total * 100);
       showAlert(`📊 ${winner} wins with ${pct}%!`, question);
-      systemSay(`📊 Poll closed: ${winner} wins (${pct}% of ${fmt(total)} votes)`);
+      systemSay(`📊 ${winner} wins with ${pct}% of ${fmt(total)} vote${total === 1 ? '' : 's'}`);
       remember('event', 'poll: ' + winner);
       queueBurst([pick(['democracy works', 'chat has spoken', 'rigged (jk)', 'I voted for the winner btw', 'W poll']), emoteSpam()], 5000);
       activePoll = null;
+      setTimeout(() => { clearInterval(left); if (!activePoll) live.hidden = true; }, 8000);
     }
   }, 2500);
 }
@@ -1704,7 +1782,7 @@ $('#chaos').addEventListener('input', (e) => {
 /* ---------------- Kick chat sync-in (read-only) ---------------- */
 let kickWs = null;
 $('#kickConnect').addEventListener('click', async () => {
-  if (kickWs) { const ws = kickWs; kickWs = null; ws.close(); $('#kickStatus').textContent = 'Disconnected from Kick chat.'; $('#kickConnect').textContent = 'Connect Kick chat'; return; }
+  if (kickWs) { const ws = kickWs; kickWs = null; ws.close(); $('#kickStatus').textContent = 'Disconnected from Kick chat.'; $('#kickConnect').textContent = 'Connect'; return; }
   const channel = $('#kickChannel').value.trim().toLowerCase();
   if (!channel) return;
   $('#kickStatus').textContent = 'Looking up ' + channel + '…';
@@ -1734,7 +1812,7 @@ $('#kickConnect').addEventListener('click', async () => {
     };
     ws.onclose = () => {
       if (ws !== kickWs) return;
-      kickWs = null; $('#kickConnect').textContent = 'Connect Kick chat';
+      kickWs = null; $('#kickConnect').textContent = 'Connect';
       $('#kickStatus').textContent = 'Kick chat disconnected. Hit Connect to retry.';
     };
     saveSettings();
@@ -1744,7 +1822,7 @@ $('#kickConnect').addEventListener('click', async () => {
 /* ---------------- YouTube live chat sync-in (read-only, API key) ---------------- */
 let ytTimer = null, ytPageToken = '';
 $('#ytConnect').addEventListener('click', async () => {
-  if (ytTimer) { clearInterval(ytTimer); ytTimer = null; $('#ytStatus').textContent = 'Disconnected from YouTube chat.'; $('#ytConnect').textContent = 'Connect YouTube chat'; return; }
+  if (ytTimer) { clearInterval(ytTimer); ytTimer = null; $('#ytStatus').textContent = 'Disconnected from YouTube chat.'; $('#ytConnect').textContent = 'Connect'; return; }
   const videoId = $('#ytVideo').value.trim(), key = $('#ytKey').value.trim();
   if (!videoId || !key) { $('#ytStatus').textContent = 'Enter the live video ID and your API key first.'; return; }
   $('#ytStatus').textContent = 'Finding the live chat…';
@@ -1830,7 +1908,7 @@ function loreLine() {
   return pick([
     `${l} 😭`, `chat remember: ${l}`, `this is giving ${l} energy`,
     `${l} walked so this moment could run`, `new viewers don't know about ${l} yet`,
-    `${l} mentioned, drink`, `the ${l} emote when`,
+    `${l} mentioned, drink`, `${l} emote when`,
   ]);
 }
 /* Lulls and surges: chat breathes instead of ticking like a metronome */
@@ -1858,7 +1936,7 @@ function makeTypo(text) {
   return hit ? { text: text.replace(new RegExp('\\b' + hit + '\\b'), TYPOS[hit]), fix: hit } : null;
 }
 botSay = function (bot, text) {
-  const typo = chance(0.05) ? makeTypo(text) : null; // slip, then correct it
+  const typo = chance(0.015) ? makeTypo(text) : null; // slip, then correct it
   _botSayBase(bot, typo ? typo.text : text);
   if (typo) setTimeout(() => { if (!S.paused) _botSayBase(bot, '*' + typo.fix); }, rand(1500, 4000));
   if (S.paused) return;
@@ -1902,9 +1980,13 @@ const BOT_QUESTIONS = [
 function renderQuestionQueue() {
   const el = $('#questionQueue');
   if (!el) return;
-  el.innerHTML = S.questions.length
-    ? S.questions.slice(-5).map((q) => `<li><b>${esc(q.bot)}</b>: ${esc(q.text)}</li>`).join('')
-    : '<li>No open questions yet.</li>';
+  $('#questionBox').hidden = !S.questions.length;
+  el.innerHTML = S.questions.slice(-1).map((q, i) => `<li><span>${esc(q.text)}</span><button data-q="${i}" aria-label="Mark answered">Done</button></li>`).join('');
+  const shown = S.questions.slice(-1);
+  el.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => {
+    S.questions = S.questions.filter((q) => q !== shown[b.dataset.q]);
+    renderQuestionQueue();
+  }));
 }
 setInterval(() => {
   if (!S.live || S.paused) return;
@@ -1942,29 +2024,30 @@ function wireMode(btnId, key, label, complaints) {
   if (!btn) return;
   btn.addEventListener('click', () => {
     S[key] = !S[key];
-    btn.textContent = `${label}: ${S[key] ? 'on' : 'off'}`;
-    systemSay(`${label} ${S[key] ? 'enabled' : 'disabled'}.`);
+    setKey(btnId, label, S[key]);
+    systemSay(`${label} ${S[key] ? 'on' : 'off'}.`);
     queueBurst(S[key] ? complaints : ['freedom!!', 'chat is free again', 'W mod decision'], 5000);
   });
 }
-wireMode('#slowModeBtn', 'slowMode', '🐢 Slow mode', ['slow mode?? my messages', 'chat is in slow motion now', 'worth it, quality over quantity', 'slow mode arc']);
-wireMode('#subOnlyBtn', 'subOnly', '⭐ Sub-only', ['sub only?? time to sub I guess', 'the peasants are locked out lol', 'sub gang rise up', 'mods said pay up chat']);
+wireMode('#slowModeBtn', 'slowMode', 'Slow mode', ['slow mode?? my messages', 'chat is in slow motion now', 'worth it, quality over quantity', 'slow mode arc']);
+wireMode('#subOnlyBtn', 'subOnly', 'Subs only', ['sub only?? time to sub I guess', 'the peasants are locked out lol', 'sub gang rise up', 'mods said pay up chat']);
 /* Starting-soon countdown */
 let startingSoonTimer = null;
 const ssBtn = $('#startingSoonBtn');
 if (ssBtn) ssBtn.addEventListener('click', () => {
-  let secs = 60;
+  let secs = 60; // chat gets impatient while it runs
   ssBtn.disabled = true;
+  setKey('#startingSoonBtn', 'Live in 60s', true);
   systemSay('Starting soon… chat is filing in.');
   queueBurst(['starting soon lets go', 'made it early W', 'countdown hype', 'snacks ready, drinks ready'], 6000);
   startingSoonTimer = setInterval(() => {
     secs -= 5;
-    ssBtn.textContent = `⏳ Starting in ${secs}s…`;
+    setKey('#startingSoonBtn', `Live in ${secs}s`, true);
     if (secs === 30) queueBurst(['30 seconds chat', 'almost time', 'he\'s never on time lol', 'waiting room vibes'], 4000);
     if (secs <= 0) {
       clearInterval(startingSoonTimer);
       ssBtn.disabled = false;
-      ssBtn.textContent = '⏳ Starting-soon countdown';
+      setKey('#startingSoonBtn', 'Starting soon', false);
       S.hype = 2.2; S.flow = { mode: 'surge', until: Date.now() + 60000 };
       systemSay('WE ARE LIVE!');
       queueBurst(['LETS GOOOO', 'HE\'S LIVE', 'finally!!', 'best part of my day starts now', 'W stream incoming'], 5000);
@@ -1991,15 +2074,22 @@ const endBtn = $('#endStreamBtn');
 if (endBtn) endBtn.addEventListener('click', () => {
   const r = buildRecap();
   saveChannelHistory(r);
+  activePoll = null; $('#pollLive').hidden = true; hidePin();
+  const wasRtmp = S.source === 'rtmp' && rtmpLive;
+  stopStream(); setLive(false); S.liveSince = null; // the next one starts from zero
+  systemSay(wasRtmp ? 'Stream ended here. OBS is still sending, so press Stop Streaming there too.' : 'Stream ended.');
   const box = $('#recapBox');
-  box.hidden = false;
-  box.innerHTML = `<div class="recapCard"><h4>🏁 Stream recap — ${esc(r.title)}</h4>
-    <p>⏱ ${r.minutes} min · 👁 peak ${fmt(r.peak)} viewers · 💬 ${fmt(r.msgs)} messages</p>
-    <p>💜 ${r.follows} follows · ⭐ ${r.subs} subs · 💎 ${fmt(r.bits)} bits</p>
-    <p><b>Top chatters:</b> ${r.topChatters.map(esc).join(', ') || '—'}</p>
-    <p><b>Moments chat remembers:</b> ${r.moments.map(esc).join(' · ') || 'a chill one'}</p>
-    ${r.lore.length ? `<p><b>Channel lore:</b> ${r.lore.map(esc).join(' · ')}</p>` : ''}
-    <button id="recapDownload">⬇ Download recap card</button></div>`;
+  const stat = (n, label) => `<div><dd>${n}</dd><dt>${label}</dt></div>`;
+  box.innerHTML = `<div class="recapCard"><h2>${esc(r.title)}</h2><p class="hint">Your stream recap. It's saved on your channel page.</p>
+    <dl class="recapStats">${stat(r.minutes + ' min', 'live')}${stat(fmt(r.peak), 'peak viewers')}${stat(fmt(r.msgs), 'messages')}${stat(r.follows, 'follows')}${stat(r.subs, 'subs')}${stat(fmt(r.bits), 'bits')}</dl>
+    <p><b>Top chatters:</b> ${r.topChatters.map(esc).join(', ') || 'nobody yet'}</p>
+    <p><b>Chat will remember:</b> ${r.moments.map(esc).join(', ') || 'a chill one'}</p>
+    ${r.lore.length ? `<p><b>Channel lore:</b> ${r.lore.map(esc).join(', ')}</p>` : ''}
+    <div class="row"><button id="recapDownload" class="primary">Save as picture</button><button id="recapClose">Close</button></div></div>`;
+  $('#recapClose').addEventListener('click', () => $('#recapDialog').close());
+  $('#recapDialog').showModal();
+  followersEarned += S.stats.follows;
+  S.stats = { follows: 0, subs: 0, bits: 0, msgs: 0 }; S.peakViewers = 0; bots.forEach((b) => { b.sessionMsgs = 0; });
   queueBurst(['great stream everyone', 'gg chat, see you next time', 'thanks for streaming ' + nm(), 'same time tomorrow?'], 6000);
   const dl = $('#recapDownload');
   if (dl) dl.addEventListener('click', () => {
@@ -2029,7 +2119,8 @@ if (endBtn) endBtn.addEventListener('click', () => {
     a.click();
   });
 });
-/* Troll drill + dead-air coach */
+/* Troll drill + dead-air coach: private notes over the preview, never in chat or the overlay */
+function coachSay(text) { $('#coachNote').textContent = text; $('#coachBar').hidden = !text; }
 let currentTroll = null;
 setInterval(() => {
   const drill = $('#trollDrill');
@@ -2040,8 +2131,7 @@ setInterval(() => {
     'chat is full of bots fr', 'mid streamer mid content', 'unfollowed. jk. maybe.',
   ]));
   queueBurst(['mods??', 'ignore the troll chat', 'someone get the hammer', 'we don\'t feed trolls here'], 5000);
-  const note = $('#coachNote');
-  if (note) note.textContent = `🧌 Troll drill: ${currentTroll.name} is acting up. Ban or ignore?`;
+  coachSay(`Troll drill: ${currentTroll.name} is acting up.`);
   const actions = $('#trollActions'); if (actions) actions.hidden = false;
 }, 60000);
 function resolveTroll(banned) {
@@ -2055,7 +2145,7 @@ function resolveTroll(banned) {
   }
   currentTroll = null;
   const actions = $('#trollActions'); if (actions) actions.hidden = true;
-  const note = $('#coachNote'); if (note) note.textContent = '';
+  coachSay('');
 }
 const tb = $('#trollBan'), ti = $('#trollIgnore');
 if (tb) tb.addEventListener('click', () => resolveTroll(true));
@@ -2063,15 +2153,15 @@ if (ti) ti.addEventListener('click', () => resolveTroll(false));
 setInterval(() => {
   const coach = $('#coachEnabled'), note = $('#coachNote');
   if (!coach || !note || currentTroll) return;
-  if (!coach.checked || !S.live) { if (!currentTroll) note.textContent = ''; return; }
+  if (!coach.checked || !S.live) { coachSay(''); return; }
   const quietFor = Date.now() - Math.max(S.lastTalkAt || 0, S.liveSince || S.startedAt);
   if (quietFor > 75000) {
-    note.textContent = pick([
-      '🎧 Coach: 75s+ of dead air — narrate what you\'re doing, chat drifts when it\'s quiet.',
-      '🎧 Coach: ask chat a question. ' + (S.questions.length ? 'They\'re waiting on: "' + S.questions[0].text + '"' : 'Even "how\'s everyone\'s day" works.'),
-      '🎧 Coach: recap what just happened for anyone who just joined.',
-    ]);
-  } else if (note.textContent.startsWith('🎧')) note.textContent = '';
+    coachSay(pick([
+      'You\'ve been quiet a while. Say what you\'re doing right now.',
+      S.questions.length ? 'Chat is waiting on: "' + S.questions[0].text + '"' : 'Ask chat something. "How\'s everyone\'s day?" works.',
+      'Catch new viewers up on what just happened.',
+    ]));
+  } else coachSay('');
 }, 15000);
 /* Auto-update check against GitHub Releases */
 function versionNewer(latest, current) {
@@ -2088,9 +2178,10 @@ function versionNewer(latest, current) {
     if (!res.ok) throw new Error('no release');
     const rel = await res.json();
     if (versionNewer(rel.tag_name, APP_VERSION)) {
-      el.innerHTML = `⬆ <b>${esc(rel.tag_name)} is available</b> (you have v${APP_VERSION}). <a href="${esc(rel.html_url)}" target="_blank" rel="noopener">Download the update</a> — unzip over this folder and restart.`;
+      el.innerHTML = `<b>${esc(rel.tag_name)} is available</b> (you have v${APP_VERSION}). <a href="${esc(rel.html_url)}" target="_blank" rel="noopener">Download the update</a> — unzip over this folder and restart.`;
     } else {
-      el.textContent = `✅ You're on the latest version (v${APP_VERSION}).`;
+      el.textContent = `You have the latest version, v${APP_VERSION}.`;
+      $('#oneClickUpdate').hidden = true;
     }
   } catch {
     el.textContent = `StreamSim v${APP_VERSION}. Update check unavailable (offline?).`;
@@ -2289,11 +2380,9 @@ setInterval(() => { if (S.live) saveChannelHistory(null); }, 300000);
     if (!repoRes.ok || !relRes.ok) throw new Error('github');
     const repo = await repoRes.json(), releases = await relRes.json();
     const downloads = releases.reduce((sum, r) => sum + (r.assets || []).reduce((a, x) => a + (x.download_count || 0), 0), 0);
-    const perRelease = releases.slice(0, 4).map((r) =>
-      `${r.tag_name}: ${(r.assets || []).reduce((a, x) => a + (x.download_count || 0), 0)} downloads`).join(' · ');
-    el.textContent = `⭐ ${repo.stargazers_count} stars · 🍴 ${repo.forks_count} forks · ⬇ ${downloads} total downloads${perRelease ? ' (' + perRelease + ')' : ''}`;
+    el.textContent = `On GitHub: ${repo.stargazers_count} stars, ${repo.forks_count} forks, ${downloads} downloads.`;
   } catch {
-    el.textContent = 'Repo stats unavailable (offline?).';
+    el.textContent = '';
   }
 })();
 /* One-click update button */
@@ -2512,7 +2601,7 @@ if (pluginBtn && pluginFile) {
 function renderPluginList() {
   const el = $('#pluginList');
   if (!el) return;
-  if (!S.plugins.length) { el.textContent = 'No plugins installed. See plugins/example.json in the repo.'; return; }
+  if (!S.plugins.length) { el.textContent = 'None installed. The plugins folder has an example to try.'; return; }
   el.innerHTML = S.plugins.map((p) => `<span class="pluginTag">${esc(p.name)} v${esc(p.version)} <button data-plugin="${esc(p.name)}" title="Remove this plugin" aria-label="Remove ${esc(p.name)}">✕</button></span>`).join(' ');
   el.querySelectorAll('[data-plugin]').forEach((b) => b.addEventListener('click', () => {
     removePlugin(b.dataset.plugin);
@@ -2528,18 +2617,18 @@ renderPluginList();
   try {
     const d = await (await fetch('/api/control-token')).json();
     if (d.webBind !== '0.0.0.0' || !d.lanIp) {
-      el.innerHTML = '📱 Mobile companion: restart with <code>STREAMSIM_WEB_BIND=0.0.0.0</code> set to open chat controls on your phone over home Wi-Fi.';
+      el.innerHTML = 'To control chat from your phone on the same Wi-Fi, close StreamSim and start it again with <code>STREAMSIM_WEB_BIND=0.0.0.0</code> set.';
       return;
     }
     const url = `http://${d.lanIp}:${d.webPort}/mobile.html?token=${d.token}`;
-    el.innerHTML = `📱 Mobile companion: <a href="${url}" target="_blank" rel="noopener">${url}</a><br>` +
+    el.innerHTML = 'Scan this with your phone on the same Wi-Fi, or <a href="' + url + '" target="_blank" rel="noopener">open the remote here</a>.' +
       '<img id="mobileQr" alt="QR code for the mobile companion">';
     // Drawn here, not by a QR web service: the link contains your control token
     const qr = window.qrcode(0, 'M');
     qr.addData(url); qr.make();
     $('#mobileQr').src = qr.createDataURL(5, 20);
   } catch {
-    el.textContent = '📱 Mobile companion unavailable.';
+    el.textContent = 'The phone remote is not available right now.';
   }
 })();
 

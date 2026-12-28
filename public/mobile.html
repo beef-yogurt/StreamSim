@@ -3,42 +3,39 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>StreamSim Mobile Companion</title>
+<title>StreamSim remote</title>
+<link rel="stylesheet" href="theme.css">
 <style>
-  body{margin:0;font-family:system-ui,sans-serif;background:#0e0e14;color:#efeff1;display:flex;flex-direction:column;height:100dvh}
-  header{padding:14px 16px;background:#18181f;display:flex;justify-content:space-between;align-items:center}
-  header b{font-size:18px}
-  #viewers{color:#adadb8}
-  #chat{flex:1;overflow-y:auto;padding:12px 16px;font-size:15px;line-height:1.45}
-  .msg{margin:4px 0;word-wrap:break-word}
-  .name{font-weight:700}
-  .system{color:#bf94ff;font-style:italic}
-  .controls{padding:10px;background:#18181f;border-top:1px solid #2c2c38}
-  .row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
-  button{flex:1;min-width:30%;padding:14px 8px;border:0;border-radius:12px;background:#2c2c38;color:#fff;font-size:15px;font-weight:600}
-  button.primary{background:#9147ff}
-  button:active{transform:scale(.97)}
-  .sayRow{display:flex;gap:8px}
-  input{flex:1;padding:14px;border-radius:12px;border:1px solid #2c2c38;background:#0e0e14;color:#fff;font-size:16px}
-  .hint{color:#adadb8;font-size:13px;padding:0 4px 8px}
+  body { height: 100dvh; display: flex; flex-direction: column; background: var(--panel); font-size: 16px; }
+  header { flex: none; display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+  header b { font-size: 18px; font-weight: 800; font-stretch: 112%; }
+  #viewers { font-weight: 600; font-variant-numeric: tabular-nums; }
+  #chat { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; }
+  .controls { flex: none; padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--border); }
+  #status { color: var(--muted); font-size: 14px; margin-bottom: 10px; }
+  .deck { display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 72px; gap: 12px 9px; margin-bottom: 16px; }
+  .key { font-size: 13.5px; } .key .ico { font-size: 26px; }
+  .say { display: flex; gap: 8px; } .say > * { min-height: 48px; } .say input { font-size: 16px; }
 </style>
 </head>
 <body>
-<header><b>📱 StreamSim Companion</b><span id="viewers">👁 —</span></header>
+<header><b>StreamSim</b><span id="viewers"></span></header>
 <div id="chat"></div>
 <div class="controls">
-  <div class="hint" id="status">Connecting…</div>
-  <div class="row">
-    <button data-moment="bigplay">🏆 Big play</button>
-    <button data-moment="fail">💀 Fail</button>
-    <button data-moment="funny">😂 Funny</button>
-    <button data-moment="win">🎉 Win</button>
-    <button data-action="raid">🚨 Raid</button>
-    <button data-action="hype" class="primary">🔥 Hype</button>
+  <div id="status">Connecting…</div>
+  <div class="deck">
+    <button class="key" data-moment="bigplay"><span class="ico" aria-hidden="true">🏆</span><span class="lbl">Big play</span></button>
+    <button class="key" data-moment="fail"><span class="ico" aria-hidden="true">💀</span><span class="lbl">Fail</span></button>
+    <button class="key" data-moment="funny"><span class="ico" aria-hidden="true">😂</span><span class="lbl">Funny</span></button>
+    <button class="key" data-moment="win"><span class="ico" aria-hidden="true">🎉</span><span class="lbl">Win</span></button>
+    <button class="key" data-moment="scary"><span class="ico" aria-hidden="true">👻</span><span class="lbl">Scary</span></button>
+    <button class="key" data-action="raid"><span class="ico" aria-hidden="true">🚨</span><span class="lbl">Raid</span></button>
+    <button class="key" data-action="hype"><span class="ico" aria-hidden="true">🔥</span><span class="lbl">Hype train</span></button>
+    <button class="key" data-action="pause"><span class="ico" aria-hidden="true">⏸</span><span class="lbl">Pause chat</span></button>
   </div>
-  <div class="sayRow">
-    <input id="sayText" placeholder="Talk to chat…" maxlength="300">
-    <button id="sayBtn" class="primary" style="flex:0 0 84px">Chat</button>
+  <div class="say">
+    <input type="text" id="sayText" placeholder="Talk to chat" aria-label="Talk to chat" maxlength="300">
+    <button id="sayBtn" class="primary">Send</button>
   </div>
 </div>
 <script>
@@ -47,11 +44,13 @@ const token = new URLSearchParams(location.search).get('token') || '';
 let rejected = false; // keep the error on screen instead of polling over it
 const chatEl = document.getElementById('chat');
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+document.querySelectorAll('.key, #sayBtn, #sayText').forEach((el) => { el.disabled = !token; });
 function control(obj) {
+  if (navigator.vibrate) navigator.vibrate(12);
   fetch('/api/overlay/event', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ type: 'control', token, ...obj }) })
-    .then((r) => { rejected = !r.ok; document.getElementById('status').textContent = r.ok ? 'Connected — controls live.' : 'Control rejected: open the token link from the StreamSim app.'; })
-    .catch(() => { document.getElementById('status').textContent = 'Cannot reach StreamSim. Same Wi-Fi? Server started with STREAMSIM_WEB_BIND=0.0.0.0?'; });
+    .then((r) => { rejected = !r.ok; document.getElementById('status').textContent = r.ok ? 'Connected' : 'That link has expired. Scan the code in StreamSim again.'; })
+    .catch(() => { document.getElementById('status').textContent = 'Can\'t reach StreamSim. Check that your phone is on the same Wi-Fi.'; });
 }
 document.querySelectorAll('[data-action]').forEach((b) => b.addEventListener('click', () => control({ action: b.dataset.action })));
 document.querySelectorAll('[data-moment]').forEach((b) => b.addEventListener('click', () => control({ action: 'moment', moment: b.dataset.moment })));
@@ -61,16 +60,20 @@ function say() {
 }
 document.getElementById('sayBtn').addEventListener('click', say);
 document.getElementById('sayText').addEventListener('keydown', (e) => { if (e.key === 'Enter') say(); });
+function showViewers(n) { if (n != null) document.getElementById('viewers').textContent = Number(n).toLocaleString() + ' viewers'; }
+function setTheme(t) { if (t) document.documentElement.dataset.theme = t; }
 let since = 0, first = true;
 async function poll() {
   try {
     const data = await (await fetch('/api/overlay?since=' + since)).json();
-    if (!rejected) document.getElementById('status').textContent = token ? 'Connected — controls live.' : 'Viewing only — open the token link from the app for controls.';
+    if (!rejected) document.getElementById('status').textContent = token ? 'Connected' : 'Watching only. To control chat, scan the code in StreamSim under Settings, Phone and backup.';
+    if (data.state) { showViewers(data.state.viewers); setTheme(data.state.theme); }
     if (data.seq < since) since = 0; // the server restarted
     for (const ev of data.events) {
       since = Math.max(since, ev.id);
       if (first) continue;
-      if (ev.type === 'viewers') document.getElementById('viewers').textContent = '👁 ' + Number(ev.n).toLocaleString();
+      if (ev.type === 'viewers') showViewers(ev.n);
+      if (ev.type === 'theme') setTheme(ev.theme);
       if (ev.type === 'msg') {
         const div = document.createElement('div');
         div.className = 'msg' + (ev.kind === 'system' ? ' system' : '');
@@ -90,7 +93,7 @@ async function poll() {
     }
     first = false;
   } catch {
-    document.getElementById('status').textContent = 'Cannot reach StreamSim. Same Wi-Fi?';
+    document.getElementById('status').textContent = 'Can\'t reach StreamSim. Check that your phone is on the same Wi-Fi.';
   }
   setTimeout(poll, 900);
 }

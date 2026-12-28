@@ -1,4 +1,4 @@
-// StreamSim v1.5.0 — local fake-audience server. No npm dependencies.
+// StreamSim v1.6.0 — local fake-audience server. No npm dependencies.
 // - Serves the web UI on http://localhost:8787
 // - Listens for an OBS RTMP stream on rtmp://localhost:1935/live (stream key: stream)
 // - Turns it into low-latency HLS for the preview + a fresh snapshot every 2s
@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 const WEB_PORT = parseInt(process.env.STREAMSIM_WEB_PORT || '8787', 10);
 const RTMP_PORT = parseInt(process.env.STREAMSIM_RTMP_PORT || '1935', 10);
 // RTMP binds to localhost by default; set STREAMSIM_RTMP_BIND=0.0.0.0 to accept
@@ -52,6 +52,7 @@ const FFMPEG = findFfmpeg();
 
 let overlaySeq = 0;
 const overlayEvents = [];
+const overlayState = {}; // latest viewers + theme, for docks and phones that join late
 
 let ingest = null;          // ffmpeg child process
 let ingestState = 'waiting'; // waiting | live | error
@@ -160,7 +161,7 @@ const MIME = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript',
   '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png',
   '.m3u8': 'application/vnd.apple.mpegurl', '.ts': 'video/mp2t', '.ico': 'image/x-icon',
-  '.wasm': 'application/wasm', '.gz': 'application/gzip', '.gif': 'image/gif',
+  '.wasm': 'application/wasm', '.gz': 'application/gzip', '.gif': 'image/gif', '.woff2': 'font/woff2',
 };
 
 function sendJson(res, code, obj) {
@@ -310,6 +311,8 @@ async function handle(req, res) {
       return sendJson(res, 403, { error: 'bad control token' });
     }
     delete ev.token;
+    if (ev.type === 'viewers') overlayState.viewers = Number(ev.n) || 0;
+    if (ev.type === 'theme') overlayState.theme = String(ev.theme);
     ev.id = ++overlaySeq;
     overlayEvents.push(ev);
     if (overlayEvents.length > 150) overlayEvents.shift();
@@ -317,7 +320,7 @@ async function handle(req, res) {
   }
   if (p === '/api/overlay') {
     const since = parseInt(url.searchParams.get('since') || '0', 10) || 0;
-    return sendJson(res, 200, { seq: overlaySeq, events: overlayEvents.filter((e) => e.id > since) });
+    return sendJson(res, 200, { seq: overlaySeq, state: overlayState, events: overlayEvents.filter((e) => e.id > since) });
   }
 
   if (p === '/api/kick') {

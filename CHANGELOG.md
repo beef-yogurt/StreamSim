@@ -1,5 +1,32 @@
 # Changelog
 
+## v1.6.0
+
+![New in v1.6.0](docs/v160.png)
+
+**Highlights**
+- **Much simpler**: Your stream, your chat, and six buttons. Everything else waits behind More and Settings.
+- **One question to start**: The first screen asks what you're streaming. Camera, screen and the demo game start right away.
+- **Settings that make sense**: Six short sections, one at a time. Chat stays visible so you can watch it change.
+- **Matching remotes**: The OBS dock, phone remote and channel page share the new look and follow your theme.
+
+**New**
+- Polls and predictions show live bars and a countdown above chat.
+- A viewer's question waits above the chat box until you mark it done.
+- Your stream recap opens as its own card.
+- Coach nudges and the troll drill appear over your preview, where only you can see them.
+- Keyboard shortcuts for the main buttons.
+- A bundled typeface, Archivo, so it looks the same on every PC.
+
+**Fixed**
+- End stream now ends the stream. It used to stay LIVE.
+- Every message you sent was pinned forever and covered polls. Only questions are pinned now, for a minute, and you can unpin them.
+- Chat stopped following new messages when the window was resized.
+- On phones and narrow windows, chat was buried under all the settings.
+- The OBS dock and phone remote showed 0 viewers until the next update.
+- Dark red and blue names were hard to read.
+- "Resubbed for 1 months".
+
 ## v1.5.0
 
 ![New in v1.5.0](docs/v150.png)
