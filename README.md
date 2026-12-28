@@ -1,6 +1,6 @@
 # StreamSim — your own audience
 
-![StreamSim banner](docs/banner.png?v=150-1798433777-1798433696-1798433653)
+![StreamSim banner](docs/banner.png?v=150-1798433958-1798433777-1798433696-1798433653)
 
 **Stream OBS into it. A simulated crowd watches, remembers the last 5 minutes, and chats like it means it.**
 
@@ -11,13 +11,13 @@ questions, and remember what happened a few minutes ago. Practice streaming,
 test your overlay, rehearse a launch, or just enjoy the vibe — no account, no
 cloud, nothing posted anywhere.
 
-![StreamSim chat in action](docs/demo.gif?v=150-1798433777-1798433696-1798433653)
+![StreamSim chat in action](docs/demo.gif?v=150-1798433958-1798433777-1798433696-1798433653)
 
-![StreamSim main window](docs/screenshot.png?v=150-1798433777-1798433696-1798433653)
+![StreamSim main window](docs/screenshot.png?v=150-1798433958-1798433777-1798433696-1798433653)
 
-![How StreamSim works](docs/how-it-works.png?v=150-1798433777-1798433696-1798433653)
+![How StreamSim works](docs/how-it-works.png?v=150-1798433958-1798433777-1798433696-1798433653)
 
-![New in v1.5.0](docs/v150.png?v=150-1798433777-1798433696-1798433653)
+![New in v1.5.0](docs/v150.png?v=150-1798433958-1798433777-1798433696-1798433653)
 
 Older versions are in the [changelog](CHANGELOG.md).
 
@@ -36,7 +36,7 @@ don't have them; on macOS/Linux it tells you what to install. Your browser opens
 
 Docker works too: `docker compose up` (ports bound to localhost only).
 
-![Set up in 3 minutes](docs/setup.png?v=150-1798433777-1798433696-1798433653)
+![Set up in 3 minutes](docs/setup.png?v=150-1798433958-1798433777-1798433696-1798433653)
 
 ## Feed it your stream
 
@@ -58,11 +58,11 @@ built-in **Demo scene** to test chat with zero setup.
 Everything sits under the video in four tabs: run the show, your crowd, look &
 connect, and data & updates.
 
-![StreamSim live controls](docs/controls.png?v=150-1798433777-1798433696-1798433653)
+![StreamSim live controls](docs/controls.png?v=150-1798433958-1798433777-1798433696-1798433653)
 
 ## What the crowd does
 
-![Chat that actually watches](docs/memory.png?v=150-1798433777-1798433696-1798433653)
+![Chat that actually watches](docs/memory.png?v=150-1798433958-1798433777-1798433696-1798433653)
 
 - **Watches for real** — motion, scene changes, dark/bright moments, scene
   color, volume, how long you've been quiet or talking, and **local OCR that
@@ -88,11 +88,11 @@ connect, and data & updates.
 - **Scales** — viewer slider from 0 to ~200,000; chat speed and alerts scale
   with it. Chaos slider from wholesome to feral.
 
-![A crowd, not a chat generator](docs/crowd.png?v=150-1798433777-1798433696-1798433653)
+![A crowd, not a chat generator](docs/crowd.png?v=150-1798433958-1798433777-1798433696-1798433653)
 
 ## Practice tools
 
-![Practice like it is real](docs/tools.png?v=150-1798433777-1798433696-1798433653)
+![Practice like it is real](docs/tools.png?v=150-1798433958-1798433777-1798433696-1798433653)
 
 - **Starting-soon countdown** with the impatient waiting room and live surge.
 - **Troll drill** — a troll acts up so you can practice the ban hammer.
@@ -112,7 +112,7 @@ connect, and data & updates.
   **export & import** (your API key is never in the file), and a downloadable **OBS scene collection** with the
   overlay pre-wired.
 
-![Modes, games and real chat](docs/modes.png?v=150-1798433777-1798433696-1798433653)
+![Modes, games and real chat](docs/modes.png?v=150-1798433958-1798433777-1798433696-1798433653)
 
 ## Game packs, plugins & languages
 
@@ -138,7 +138,7 @@ Twitch, YouTube, Kick, and Midnight themes re-skin the whole page, chat, and
 overlay. Set your stream title above your name, upload a profile picture, and
 tell chat who you are and what your dream is — they'll root for you by name.
 
-![StreamSim themes](docs/themes.png?v=150-1798433777-1798433696-1798433653)
+![StreamSim themes](docs/themes.png?v=150-1798433958-1798433777-1798433696-1798433653)
 
 ## OBS overlay & dock
 
@@ -152,7 +152,7 @@ Transparent background, chat only, and a small simulated-chat label. Alerts,
 pins and the viewer count stay in the main window. There's also a compact control dock for
 OBS: `http://localhost:8787/dock.html` (View → Docks → Custom Browser Dock).
 
-![StreamSim overlay](docs/overlay.png?v=150-1798433777-1798433696-1798433653)
+![StreamSim overlay](docs/overlay.png?v=150-1798433958-1798433777-1798433696-1798433653)
 
 ## Real chat, synced in
 
