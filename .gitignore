@@ -1,5 +1,6 @@
 # Downloaded runtimes (start.bat / start.sh fetch these)
-tools/
+tools/*
+!tools/*.py
 # Self-update leftovers
 .update.zip
 .update-tmp/

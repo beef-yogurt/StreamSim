@@ -1,0 +1,105 @@
+"""Refresh every picture in the README from the app itself.
+
+GitHub runs this after each push that changes the app (.github/workflows/pictures.yml).
+By hand:  pip install playwright pillow  then  python3 tools/update_pictures.py
+Needs Node and Google Chrome.
+"""
+import base64, io, os, re, subprocess, sys, time, urllib.request
+from PIL import Image
+from playwright.sync_api import sync_playwright
+sys.path.insert(0, os.path.dirname(__file__))
+import make_images
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+DOCS = os.path.join(ROOT, 'docs')
+PORT = '18790'
+URL = f'http://localhost:{PORT}'
+THEMES = ['twitch', 'youtube', 'kick', 'midnight']
+
+
+def shot(target, **kw):
+    return Image.open(io.BytesIO(target.screenshot(animations='disabled', **kw))).convert('RGB')
+
+
+def save(im, name):
+    im.save(os.path.join(DOCS, name), optimize=True)
+    print(name)
+
+
+def capture():
+    env = {**os.environ, 'STREAMSIM_WEB_PORT': PORT, 'STREAMSIM_RTMP_PORT': '19390', 'STREAMSIM_WEB_BIND': '127.0.0.1'}
+    server = subprocess.Popen(['node', os.path.join(ROOT, 'server.js')], env=env, stdout=subprocess.DEVNULL)
+    try:
+        for _ in range(50):
+            try: urllib.request.urlopen(URL + '/api/status'); break
+            except OSError: time.sleep(0.2)
+        with sync_playwright() as p:
+            browser = p.chromium.launch(channel='chrome')
+            ctx = browser.new_context(viewport={'width': 1440, 'height': 1300}, timezone_id='America/New_York')
+            # GitHub stats and update text change on their own; keep them out of pictures
+            ctx.route('https://**', lambda r: r.abort())
+            page = ctx.new_page()
+            errors = []
+            page.on('pageerror', lambda e: errors.append(str(e)))
+            page.goto(URL)
+            page.fill('#streamTitle', 'boss attempts until we win or cry')
+            page.locator('.controls').screenshot(path=os.path.join(DOCS, 'controls.png'))
+            print('controls.png')
+
+            page.set_viewport_size({'width': 1440, 'height': 900})
+            page.evaluate('setTarget(1200)')
+            overlay = ctx.new_page()
+            overlay.set_viewport_size({'width': 420, 'height': 675})
+            overlay.goto(URL + '/overlay.html')
+            page.bring_to_front()
+            page.click('[data-src=demo]')
+            page.click('#demoStart')
+            page.evaluate('scrollTo(0, 0)')
+            page.wait_for_function("demoPhase === 'fight' && S.stats.msgs > 50", timeout=90000)
+            page.wait_for_timeout(2500)
+            # Alerts sit over the scene title, so wait them out
+            page.evaluate("alertQueue.length = 0; $('#alertBox').hidden = true")
+            save(shot(page), 'screenshot.png')
+
+            # The overlay on top of the scene it would sit on in OBS
+            pixels = page.evaluate("$('#demoCanvas').toDataURL('image/png').split(',')[1]")
+            scene = Image.open(io.BytesIO(base64.b64decode(pixels))).convert('RGB').resize((1200, 675))
+            overlay.evaluate("document.documentElement.style.background = 'transparent'")
+            chat = Image.open(io.BytesIO(overlay.screenshot(omit_background=True, animations='disabled'))).convert('RGBA')
+            scene.paste(chat, (1200 - 420, 0), chat)
+            save(scene, 'overlay.png')
+
+            frames = []
+            for _ in range(14):
+                frames.append(shot(page).resize((900, 562)).convert('P', palette=Image.ADAPTIVE, colors=96))
+                page.wait_for_timeout(450)
+            frames[0].save(os.path.join(DOCS, 'demo.gif'), save_all=True, append_images=frames[1:], duration=600, loop=0, optimize=True)
+            print('demo.gif')
+
+            sheet = Image.new('RGB', (1448, 908), (40, 40, 46))
+            for i, theme in enumerate(THEMES):
+                page.evaluate(f"applyTheme('{theme}')")
+                page.wait_for_timeout(700)
+                sheet.paste(shot(page).resize((720, 450)), ((i % 2) * 728, (i // 2) * 458))
+            save(sheet, 'themes.png')
+            browser.close()
+            if errors: raise SystemExit('page errors: ' + '; '.join(errors[:3]))
+    finally:
+        server.terminate()
+
+
+def update_readme():
+    version = make_images.app_version()
+    path = os.path.join(ROOT, 'README.md')
+    text = open(path, encoding='utf8').read()
+    digits = version.replace('.', '')
+    text = re.sub(r'!\[New in v[\d.]+\]\(docs/v\d+\.png', f'![New in v{version}](docs/v{digits}.png', text)
+    # ?v= makes GitHub fetch the new picture instead of its cached one
+    text = re.sub(r'(docs/[\w-]+\.(?:png|gif))\?v=\w+', rf'\1?v={digits}-{int(time.time())}', text)
+    open(path, 'w', encoding='utf8').write(text)
+
+
+if __name__ == '__main__':
+    capture()
+    make_images.main()
+    update_readme()
