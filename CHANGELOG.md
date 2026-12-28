@@ -5,7 +5,7 @@
 ![New in v1.6.2](docs/v162.png)
 
 **Highlights**
-- **Kick chat works again**: Kick changed its chat key. StreamSim now asks for the current one, so it won't break the next time.
+- **Kick chat works again**: Kick changed its chat key. StreamSim now asks Kick for the current one, so a new key shouldn't break it again.
 - **Sunset theme**: A warm orange look for the app, overlay and remotes, by flaviomartil.
 - **More real usernames**: Some viewers now have a trailing underscore, like people whose name was taken. Also by flaviomartil.
 - **Easier to connect**: Paste a full Twitch, Kick or YouTube link. Kick chat reconnects by itself.
