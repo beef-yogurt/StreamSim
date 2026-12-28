@@ -1465,7 +1465,9 @@ function syncChannelRow() {
   $('#avatarInitial').textContent = (nm()[0] || 'S').toUpperCase();
   $('#channelMeta').textContent = fmt(totalFollowers()) + ' followers';
 }
+const THEMES = ['twitch', 'youtube', 'kick', 'midnight', 'sunset'];
 function applyTheme(theme) {
+  if (!THEMES.includes(theme)) theme = 'twitch';
   S.theme = theme;
   document.documentElement.dataset.theme = theme;
   $$('#themeRow .themeBtn').forEach((b) => b.classList.toggle('active', b.dataset.theme === theme));
