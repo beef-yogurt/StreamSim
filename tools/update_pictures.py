@@ -71,8 +71,11 @@ def capture():
 
             frames = []
             for _ in range(14):
-                frames.append(shot(page).resize((900, 562)).convert('P', palette=Image.ADAPTIVE, colors=96))
+                frames.append(shot(page).resize((900, 562)))
                 page.wait_for_timeout(450)
+            # Max coverage keeps small bright areas (buttons, names) true; one palette avoids flicker
+            palette = frames[-1].quantize(256, method=Image.Quantize.MAXCOVERAGE)
+            frames = [f.quantize(palette=palette, dither=Image.Dither.NONE) for f in frames]
             frames[0].save(os.path.join(DOCS, 'demo.gif'), save_all=True, append_images=frames[1:], duration=600, loop=0, optimize=True)
             print('demo.gif')
 
