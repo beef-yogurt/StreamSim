@@ -1,0 +1,22 @@
+name: Windows
+
+# Starts StreamSim the way people do on Windows: unzip, run start.bat.
+on:
+  push:
+    branches: [main, windows-check]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  start:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [plain, spaces-and-parens, no-node, inside-zip]
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: ./tests/windows.ps1 -Case '${{ matrix.case }}'
