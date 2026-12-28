@@ -151,6 +151,7 @@ src += `
   assert(Array.from({ length: 300 }, anyEmote).includes('cozyW') && emoteChipify('cozyW').includes('emoteChip'), 'plugin emotes are used');
   removePlugin('E'); assert(!pluginEmotes().includes('cozyW'), 'plugins can be removed');
   S.target = 0; S.viewers = 0;
+  assert(kickText('nice [emote:37226:KEKW] gg') === 'nice KEKW gg', 'kick emotes show as names');
   assert(readable('#b22222') !== '#b22222' && readable('#ffd700') === '#ffd700', 'dark names are lifted, bright ones left alone');
   console.log('ALL TESTS PASSED');
   process.exit(0);

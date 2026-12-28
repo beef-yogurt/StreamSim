@@ -1,4 +1,4 @@
-// StreamSim v1.6.1 — simulated audience that watches your stream and chats.
+// StreamSim v1.6.2 — simulated audience that watches your stream and chats.
 'use strict';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -32,7 +32,7 @@ function fmt(n) {
   return n.toLocaleString();
 }
 
-const APP_VERSION = '1.6.1';
+const APP_VERSION = '1.6.2';
 /* Opened from another computer on your network? Add ?token=… (from the mobile
    link) so the server accepts this page. On this PC no token is needed. */
 const ACCESS_TOKEN = new URLSearchParams(location.search).get('token') || '';
@@ -1788,56 +1788,77 @@ $('#chaos').addEventListener('input', (e) => {
 ['emoteChips', 'ttsEnabled', 'soundAlerts'].forEach((id) => $('#' + id).addEventListener('change', saveSettings));
 
 /* ---------------- Kick chat sync-in (read-only) ---------------- */
-let kickWs = null;
-$('#kickConnect').addEventListener('click', async () => {
-  if (kickWs) { const ws = kickWs; kickWs = null; ws.close(); $('#kickStatus').textContent = 'Disconnected from Kick chat.'; $('#kickConnect').textContent = 'Connect'; return; }
-  const channel = $('#kickChannel').value.trim().toLowerCase();
-  if (!channel) return;
-  $('#kickStatus').textContent = 'Looking up ' + channel + '…';
-  try {
-    const info = await (await fetch('/api/kick?channel=' + encodeURIComponent(channel), { headers: ACCESS_TOKEN ? { 'X-StreamSim-Token': ACCESS_TOKEN } : {} })).json();
-    if (!info.chatroomId) throw new Error(info.error || 'channel not found');
-    const ws = kickWs = new WebSocket('wss://ws-us2.pusher.com/app/eb1d5f283081a78b932c?protocol=7&client=js&version=8.4.0&flash=false');
-    $('#kickConnect').textContent = 'Disconnect';
-    ws.onopen = () => ws.send(JSON.stringify({ event: 'pusher:subscribe', data: { auth: '', channel: 'chatrooms.' + info.chatroomId + '.v2' } }));
-    ws.onmessage = (ev) => {
-      try {
-        const msg = JSON.parse(ev.data);
-        if (msg.event === 'pusher:ping') ws.send(JSON.stringify({ event: 'pusher:pong', data: {} }));
-        if (msg.event === 'pusher_internal:subscription_succeeded') {
-          $('#kickStatus').textContent = '🟢 Synced with kick.com/' + channel + ' — real chat shows here and in the overlay.';
-          systemSay('🟢 Real Kick chat connected (#' + channel + ')');
-        }
-        if (msg.event === 'App\\Events\\ChatMessageEvent') {
-          const d = JSON.parse(msg.data);
-          const name = d.sender?.username || 'kick viewer';
-          const text = d.content || '';
-          addMsg({ name, color: d.sender?.identity?.color || '#53fc18', badge: '🟢', text, kind: 'real' });
-          remember('real chat', `${name}: ${text}`); noteTopics(text);
-          if (!handleCommand(text, name) && chance(0.5)) queueBurst([pick([`@${name} welcome!!`, `@${name} o/`, `@${name} real one spotted`])], 7000);
-        }
-      } catch {}
-    };
-    ws.onclose = () => {
-      if (ws !== kickWs) return;
-      kickWs = null; $('#kickConnect').textContent = 'Connect';
-      $('#kickStatus').textContent = 'Kick chat disconnected. Hit Connect to retry.';
-    };
-    saveSettings();
-  } catch (e) { $('#kickStatus').textContent = 'Kick lookup failed: ' + e.message; }
+let kickWs = null, kickChannel = '', kickRetries = 0, kickTimer = null;
+const kickText = (t) => t.replace(/\[emote:\d+:([^\]]*)\]/g, '$1'); // Kick sends emotes as [emote:123:name]
+$('#kickConnect').addEventListener('click', () => {
+  if (kickChannel) { disconnectKick(); $('#kickStatus').textContent = 'Disconnected from Kick chat.'; return; }
+  kickChannel = $('#kickChannel').value.trim().toLowerCase().replace(/^(https?:\/\/)?(www\.)?kick\.com\//, '').replace(/[^a-z0-9_-]/g, '');
+  if (!kickChannel) { $('#kickStatus').textContent = 'Enter your Kick channel name first.'; return; }
+  $('#kickConnect').textContent = 'Disconnect';
+  saveSettings();
+  openKick();
 });
+function disconnectKick() {
+  clearTimeout(kickTimer);
+  const ws = kickWs;
+  kickWs = null; kickChannel = ''; kickRetries = 0;
+  $('#kickConnect').textContent = 'Connect';
+  if (ws) ws.close();
+}
+async function openKick() {
+  const channel = kickChannel;
+  const retry = (why) => {
+    if (channel !== kickChannel) return;
+    const wait = Math.min(60, 3 * 2 ** kickRetries++);
+    $('#kickStatus').textContent = `${why} Trying again in ${wait}s…`;
+    kickTimer = setTimeout(openKick, wait * 1000);
+  };
+  if (!kickRetries) $('#kickStatus').textContent = 'Looking up ' + channel + '…';
+  let info;
+  try {
+    const r = await fetch('/api/kick?channel=' + encodeURIComponent(channel), { headers: ACCESS_TOKEN ? { 'X-StreamSim-Token': ACCESS_TOKEN } : {} });
+    info = await r.json();
+    if (channel !== kickChannel) return;
+    if (r.status === 404 || (r.ok && !info.chatroomId)) { disconnectKick(); $('#kickStatus').textContent = `Couldn't find ${channel} on Kick. Check the spelling.`; return; }
+    if (!r.ok) throw new Error(info.error);
+  } catch { return retry('Kick is not answering.'); }
+  const ws = kickWs = new WebSocket(`wss://ws-${info.cluster}.pusher.com/app/${info.key}?protocol=7&client=js&version=8.4.0&flash=false`);
+  ws.onopen = () => ws.send(JSON.stringify({ event: 'pusher:subscribe', data: { auth: '', channel: 'chatrooms.' + info.chatroomId + '.v2' } }));
+  ws.onmessage = (ev) => {
+    if (ws !== kickWs) return;
+    try {
+      const msg = JSON.parse(ev.data);
+      if (msg.event === 'pusher:ping') ws.send(JSON.stringify({ event: 'pusher:pong', data: {} }));
+      if (msg.event === 'pusher_internal:subscription_succeeded') {
+        $('#kickStatus').textContent = '🟢 Synced with kick.com/' + channel + '. Real chat shows here and in the overlay.';
+        if (!kickRetries) systemSay('🟢 Real Kick chat connected (#' + channel + ')');
+        kickRetries = 0;
+      }
+      if (msg.event === 'App\\Events\\ChatMessageEvent') {
+        const d = JSON.parse(msg.data);
+        const name = d.sender?.username || 'kick viewer';
+        const text = kickText(d.content || '');
+        addMsg({ name, color: d.sender?.identity?.color || '#53fc18', badge: '🟢', text, kind: 'real' });
+        remember('real chat', `${name}: ${text}`); noteTopics(text);
+        if (!handleCommand(text, name) && chance(0.5)) queueBurst([pick([`@${name} welcome!!`, `@${name} o/`, `@${name} real one spotted`])], 7000);
+      }
+    } catch {}
+  };
+  ws.onclose = () => { if (ws === kickWs) { kickWs = null; retry('Kick chat dropped.'); } };
+}
 
 /* ---------------- YouTube live chat sync-in (read-only, API key) ---------------- */
 let ytTimer = null, ytPageToken = '';
 $('#ytConnect').addEventListener('click', async () => {
   if (ytTimer) { clearInterval(ytTimer); ytTimer = null; $('#ytStatus').textContent = 'Disconnected from YouTube chat.'; $('#ytConnect').textContent = 'Connect'; return; }
-  const videoId = $('#ytVideo').value.trim(), key = $('#ytKey').value.trim();
+  const videoId = ($('#ytVideo').value.match(/(?:v=|youtu\.be\/|live\/|^\s*)([\w-]{11})(?![\w-])/) || [])[1], key = $('#ytKey').value.trim();
   if (!videoId || !key) { $('#ytStatus').textContent = 'Enter the live video ID and your API key first.'; return; }
   $('#ytStatus').textContent = 'Finding the live chat…';
   try {
     const v = await (await fetch(`https://www.googleapis.com/youtube/v3/videos?part=liveStreamingDetails&id=${encodeURIComponent(videoId)}&key=${encodeURIComponent(key)}`)).json();
+    if (v.error) throw new Error(/API key/i.test(v.error.message) ? 'YouTube says that API key is not valid.' : v.error.message);
     const chatId = v.items?.[0]?.liveStreamingDetails?.activeLiveChatId;
-    if (!chatId) throw new Error('no active live chat on that video (is it live?)');
+    if (!chatId) throw new Error('That video has no live chat right now. Is it live?');
     $('#ytStatus').textContent = '🔴 Synced with YouTube live chat — real messages show here and in the overlay.';
     systemSay('🔴 Real YouTube chat connected');
     $('#ytConnect').textContent = 'Disconnect';
