@@ -18,7 +18,7 @@ for u in ['https://kick.com/stream/livestreams/en?page=1&limit=20&sort=desc','ht
     walk(d); print('kick live found',len(live))
     if live: break
 with sync_playwright() as p:
-    page = p.chromium.launch(channel='chrome').new_page(); errs=[]; page.on('pageerror', lambda e: errs.append(str(e)))
+    page = p.chromium.launch(channel='chrome').new_context().new_page(); errs=[]; page.on('pageerror', lambda e: errs.append(str(e)))
     page.goto('http://localhost:8787/'); page.click('#settingsBtn'); page.click('[data-tab=connect]')
     ov = page.context.new_page(); ov.goto('http://localhost:8787/overlay.html'); page.bring_to_front()
     for ch in list(dict.fromkeys(live))[:6]:
