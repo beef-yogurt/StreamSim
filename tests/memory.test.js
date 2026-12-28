@@ -86,6 +86,8 @@ src += `
   assert(stats.avgLen > 7 && stats.avgLen < 15, 'audit: average length realistic');
   assert(stats.unique > 0.9, 'audit: names rarely repeat');
   assert(audit.every(n => /^[A-Za-z0-9_]{4,25}$/.test(n)), 'audit: all platform-valid');
+  const trailingUnderscore = audit.filter(n => /_+$/.test(n)).length;
+  assert(trailingUnderscore > 40, 'audit: trailing-underscore taken-name pattern fires (' + trailingUnderscore + '/2000)');
   // Anchored lines reference the actual screen / speech
   S.scene.screenText = 'BOSS FIGHT - PHASE 2';
   S.scene.screenWords = ['boss','fight','phase'];
@@ -149,6 +151,7 @@ src += `
   assert(Array.from({ length: 300 }, anyEmote).includes('cozyW') && emoteChipify('cozyW').includes('emoteChip'), 'plugin emotes are used');
   removePlugin('E'); assert(!pluginEmotes().includes('cozyW'), 'plugins can be removed');
   S.target = 0; S.viewers = 0;
+  assert(kickText('nice [emote:37226:KEKW] gg') === 'nice KEKW gg', 'kick emotes show as names');
   assert(readable('#b22222') !== '#b22222' && readable('#ffd700') === '#ffd700', 'dark names are lifted, bright ones left alone');
   console.log('ALL TESTS PASSED');
   process.exit(0);

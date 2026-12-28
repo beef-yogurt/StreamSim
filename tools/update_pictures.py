@@ -14,7 +14,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 DOCS = os.path.join(ROOT, 'docs')
 PORT = '18790'
 URL = f'http://localhost:{PORT}'
-THEMES = ['twitch', 'youtube', 'kick', 'midnight']
+THEMES = ['twitch', 'youtube', 'kick', 'midnight', 'sunset']
 
 
 def shot(target, **kw):
@@ -93,11 +93,13 @@ def capture():
             frames[0].save(os.path.join(DOCS, 'demo.gif'), save_all=True, append_images=frames[1:], duration=600, loop=0, optimize=True)
             print('demo.gif')
 
-            sheet = Image.new('RGB', (1448, 908), (40, 40, 46))
+            # one large, the others two by two beside it
+            sheet = Image.new('RGB', (1936, 600), (40, 40, 46))
             for i, theme in enumerate(THEMES):
                 page.evaluate(f"applyTheme('{theme}')")
                 page.wait_for_timeout(700)
-                sheet.paste(shot(page).resize((720, 450)), ((i % 2) * 728, (i // 2) * 458))
+                size, at = ((960, 600), (0, 0)) if i == 0 else ((480, 296), (968 + (i - 1) % 2 * 488, (i - 1) // 2 * 304))
+                sheet.paste(shot(page).resize(size), at)
             save(sheet, 'themes.png')
             browser.close()
             if errors: raise SystemExit('page errors: ' + '; '.join(errors[:3]))

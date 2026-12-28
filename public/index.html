@@ -222,6 +222,7 @@
           <button data-theme="youtube" class="themeBtn"><span class="swatch" style="background:#ff0033"></span>YouTube</button>
           <button data-theme="kick" class="themeBtn"><span class="swatch" style="background:#53fc18"></span>Kick</button>
           <button data-theme="midnight" class="themeBtn"><span class="swatch" style="background:#3ea6ff"></span>Midnight</button>
+          <button data-theme="sunset" class="themeBtn"><span class="swatch" style="background:#ff7a45"></span>Sunset</button>
         </div>
         <label>Profile picture</label>
         <div class="row">
@@ -261,13 +262,13 @@
         <p class="hint" id="twitchStatus"></p>
         <label for="kickChannel">Kick channel</label>
         <div class="row">
-          <input type="text" id="kickChannel" placeholder="channel name" maxlength="40">
+          <input type="text" id="kickChannel" placeholder="channel name" maxlength="80">
           <button id="kickConnect">Connect</button>
         </div>
         <p class="hint" id="kickStatus"></p>
         <details><summary>YouTube live chat</summary>
-        <label for="ytVideo">Video ID, from the live link</label>
-        <input type="text" id="ytVideo" maxlength="30">
+        <label for="ytVideo">Link to your live video</label>
+        <input type="text" id="ytVideo" maxlength="200" placeholder="youtube.com/watch?v=…">
         <label for="ytKey">YouTube Data API key</label>
         <input type="password" id="ytKey">
         <div class="row"><button id="ytConnect">Connect</button></div>

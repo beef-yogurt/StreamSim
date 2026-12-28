@@ -1,4 +1,4 @@
-// StreamSim v1.6.1 — local fake-audience server. No npm dependencies.
+// StreamSim v1.6.2 — local fake-audience server. No npm dependencies.
 // - Serves the web UI on http://localhost:8787
 // - Listens for an OBS RTMP stream on rtmp://localhost:1935/live (stream key: stream)
 // - Turns it into low-latency HLS for the preview + a fresh snapshot every 2s
@@ -11,7 +11,7 @@ const { spawn, execFile } = require('child_process');
 const { once } = require('events');
 const { promisify } = require('util');
 
-const VERSION = '1.6.1';
+const VERSION = '1.6.2';
 let WEB_PORT = parseInt(process.env.STREAMSIM_WEB_PORT || '8787', 10);
 const RTMP_PORT = parseInt(process.env.STREAMSIM_RTMP_PORT || '1935', 10);
 // RTMP binds to localhost by default; set STREAMSIM_RTMP_BIND=0.0.0.0 to accept
@@ -310,6 +310,24 @@ const server = http.createServer((req, res) => {
   });
 });
 
+/* Kick changes its chat key now and then, so ask for the current one the way
+   kick.com does. The built-in pair is only for when that fails. */
+async function kickConnection() {
+  try {
+    const r = await fetch('https://web.kick.com/api/v1/realtime/connection', {
+      method: 'POST',
+      signal: AbortSignal.timeout(6000),
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'User-Agent': 'StreamSim (local simulated audience)' },
+      body: JSON.stringify({ client: { id: crypto.randomUUID(), type: 'web' }, capabilities: { accepted_providers: [{ provider: 'pusher' }] } }),
+    });
+    const body = await r.json();
+    const found = ((body.data || body).connections || []).find((c) => c.provider === 'pusher');
+    const { app_key: key, cluster } = (found && found.credentials) || {};
+    if (/^\w{10,40}$/.test(key) && /^[\w-]{2,20}$/.test(cluster)) return { key, cluster, current: true };
+  } catch {}
+  return { key: '34bf7a0ff419a2a775b9', cluster: 'us2', current: false };
+}
+
 async function handle(req, res) {
   let url, p;
   try {
@@ -382,7 +400,7 @@ async function handle(req, res) {
       });
       if (!r.ok) return sendJson(res, 404, { error: 'Kick channel not found' });
       const data = await r.json();
-      return sendJson(res, 200, { chatroomId: data.chatroom && data.chatroom.id });
+      return sendJson(res, 200, { chatroomId: data.chatroom && data.chatroom.id, ...await kickConnection() });
     } catch (e) { return sendJson(res, 502, { error: String(e && e.message || e) }); }
   }
 

@@ -21,6 +21,12 @@ html[data-theme="midnight"] {
   --text: #ecf1fd; --muted: #9fb0d2; --accent: #3ea6ff; --accentHover: #6dbcff; --onAccent: #06101f;
   --accentSoft: #15304f; --mention: #8ccbff; --live: #eb0400;
 }
+/* by flaviomartil */
+html[data-theme="sunset"] {
+  --bg: #190f12; --panel: #211418; --panel2: #2f1e23; --key: #3b262c; --keyEdge: #140b0e; --border: #4a3036;
+  --text: #fff0e8; --muted: #c9a9a1; --accent: #ff7a45; --accentHover: #ff9468; --onAccent: #2b1206;
+  --accentSoft: #44210f; --mention: #ffb07a; --live: #eb0400;
+}
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html { color-scheme: dark; }

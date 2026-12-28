@@ -67,7 +67,7 @@ def banner():
     for i,line in enumerate(['Stream OBS into it. A simulated crowd watches, remembers',
                              'the last 5 minutes, and chats like it means it.']):
         f=font(27,False); d.text(((1280-d.textlength(line,font=f))/2,352+i*38),line,font=f,fill=WH)
-    chips=[('Twitch',PUR),('YouTube',RD),('Kick',GR),('Midnight',CY)]
+    chips=[('Twitch',PUR),('YouTube',RD),('Kick',GR),('Midnight',CY),('Sunset','#ff7a45')]
     widths=[d.textlength(c,font=font(22))+64 for c,_ in chips]
     x=(1280-sum(widths)-3*18)/2
     for (c,col),w in zip(chips,widths):
@@ -132,7 +132,7 @@ def main():
     grid('modes.png','Modes, games & real chat','Everything a real channel has, simulated honestly.',[
         ('Chat modes','Slow mode and sub-only mode, with chat complaining about both, naturally. Polls, predictions, redeems, commands.',PUR),
         ('Real chat sync-in','Twitch, Kick and YouTube chat flow IN, read-only. The crowd greets real chatters by name. StreamSim never posts as anyone.',CY),
-        ('Themes','Twitch, YouTube, Kick and Midnight looks for the page, chat and overlay. Your profile picture and stream title up top.',PK),
+        ('Themes','Twitch, YouTube, Kick, Midnight and Sunset looks for the page, chat and overlay. Your profile picture and stream title up top.',PK),
         ('Question queue','Bots ask real questions and repeat them if ignored, so you practice answering chat out loud.',GR)],cols=2)
     grid('v130.png','New in v1.3.0','Chat hears your stream, sees your face, and your channel has a home.',[
         ('Sound + facecam','Beat, burst, drop and hush detection from stream audio. Facecam reactions when you laugh, leave, or lock in.',CY),
