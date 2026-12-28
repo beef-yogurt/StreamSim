@@ -1,6 +1,6 @@
 # StreamSim — your own audience
 
-![StreamSim banner](docs/banner.png?v=160-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
+![StreamSim banner](docs/banner.png?v=161-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
 
 **Stream OBS into it. A simulated crowd watches, remembers the last 5 minutes, and chats like it means it.**
 
@@ -11,13 +11,13 @@ questions, and remember what happened a few minutes ago. Practice streaming,
 test your overlay, rehearse a launch, or just enjoy the vibe — no account, no
 cloud, nothing posted anywhere.
 
-![StreamSim chat in action](docs/demo.gif?v=160-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
+![StreamSim chat in action](docs/demo.gif?v=161-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
 
-![StreamSim main window](docs/screenshot.png?v=160-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
+![StreamSim main window](docs/screenshot.png?v=161-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
 
-![How StreamSim works](docs/how-it-works.png?v=160-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
+![How StreamSim works](docs/how-it-works.png?v=161-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
 
-![New in v1.6.0](docs/v160.png?v=160-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
+![New in v1.6.1](docs/v161.png?v=161-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
 
 Older versions are in the [changelog](CHANGELOG.md).
 
@@ -29,21 +29,26 @@ Older versions are in the [changelog](CHANGELOG.md).
 
 ## Download
 
-Grab the latest zip from the **[Releases page](../../releases)** — unzip,
-double-click `start.bat` (Windows) or run `./start.sh` (macOS/Linux). On
-Windows the first run downloads private copies of Node.js and ffmpeg if you
-don't have them; on macOS/Linux it tells you what to install. Your browser opens to http://localhost:8787 and chat is already filing in.
+Grab the latest zip from the **[Releases page](../../releases)**.
+
+- **Windows:** right-click the zip, choose **Extract All**, then double-click
+  `start.bat` in the new folder. Your browser opens in a few seconds. The part
+  OBS needs downloads by itself in the background the first time.
+- **macOS/Linux:** unzip it and run `./start.sh`. It tells you what to install
+  if anything is missing.
+
+Chat is already filing in at http://localhost:8787.
 
 Docker works too: `docker compose up` (ports bound to localhost only).
 
-![Set up in 3 minutes](docs/setup.png?v=160-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
+![Set up in 3 minutes](docs/setup.png?v=161-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
 
 ## Feed it your stream
 
 Pick a source on the first screen. Camera, screen and the demo game start in
 one click.
 
-![Choosing what to stream](docs/start.png?v=160-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885)
+![Choosing what to stream](docs/start.png?v=161-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885)
 
 In OBS: **Settings → Stream**
 
@@ -64,14 +69,14 @@ Your stream, your chat, and six buttons. Press one and chat reacts as if they
 just saw it. **More** has the rest: polls, chat modes, redeems and chants.
 **Settings** covers everything you set once.
 
-![The StreamSim controls with More open](docs/controls.png?v=160-1798436202-1798435923-1798435798-1798435749)
+![The StreamSim controls with More open](docs/controls.png?v=161-1798440848-1798436202-1798435923-1798435798-1798435749)
 
 Shortcuts: `M` mic, `1` big play, `2` fail, `3` funny, `4` raid, `P` pause chat,
 `/` talk to chat.
 
 ## What the crowd does
 
-![Chat that actually watches](docs/memory.png?v=160-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
+![Chat that actually watches](docs/memory.png?v=161-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
 
 - **Watches for real** — motion, scene changes, dark/bright moments, scene
   color, volume, how long you've been quiet or talking, and **local OCR that
@@ -97,11 +102,11 @@ Shortcuts: `M` mic, `1` big play, `2` fail, `3` funny, `4` raid, `P` pause chat,
 - **Scales** — viewer slider from 0 to ~200,000; chat speed and alerts scale
   with it. Chaos slider from wholesome to feral.
 
-![A crowd, not a chat generator](docs/crowd.png?v=160-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
+![A crowd, not a chat generator](docs/crowd.png?v=161-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
 
 ## Practice tools
 
-![Practice like it is real](docs/tools.png?v=160-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
+![Practice like it is real](docs/tools.png?v=161-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
 
 - **Starting-soon countdown** with the impatient waiting room and live surge.
 - **Troll drill** — a troll acts up so you can practice the ban hammer.
@@ -121,7 +126,7 @@ Shortcuts: `M` mic, `1` big play, `2` fail, `3` funny, `4` raid, `P` pause chat,
   **export & import** (your API key is never in the file), and a downloadable **OBS scene collection** with the
   overlay pre-wired.
 
-![Modes, games and real chat](docs/modes.png?v=160-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
+![Modes, games and real chat](docs/modes.png?v=161-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
 
 ## Game packs, plugins & languages
 
@@ -135,7 +140,7 @@ install in-app and share via pull request — see [plugins/](plugins/).
 
 ## Mobile companion & desktop app
 
-![Phone remote and OBS dock](docs/remotes.png?v=160-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885)
+![Phone remote and OBS dock](docs/remotes.png?v=161-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885)
 
 Start with `STREAMSIM_WEB_BIND=0.0.0.0` and the app shows a QR code: scan it
 and your phone becomes a chat + controls companion on your home Wi-Fi
@@ -149,7 +154,7 @@ Twitch, YouTube, Kick, and Midnight themes re-skin the whole page, chat, and
 overlay. Set your stream title above your name, upload a profile picture, and
 tell chat who you are and what your dream is — they'll root for you by name.
 
-![StreamSim themes](docs/themes.png?v=160-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
+![StreamSim themes](docs/themes.png?v=161-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
 
 ## OBS overlay & dock
 
@@ -163,7 +168,7 @@ Transparent background, chat only, and a small simulated-chat label. Alerts,
 pins and the viewer count stay in the main window. There's also a compact control dock for
 OBS: `http://localhost:8787/dock.html` (Docks → Custom Browser Docks).
 
-![StreamSim overlay](docs/overlay.png?v=160-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
+![StreamSim overlay](docs/overlay.png?v=161-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
 
 ## Real chat, synced in
 

@@ -3,7 +3,7 @@ name: Windows
 # Starts StreamSim the way people do on Windows: unzip, run start.bat.
 on:
   push:
-    branches: [main, windows-check]
+    branches: [main]
   pull_request:
 
 permissions:
