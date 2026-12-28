@@ -11,9 +11,12 @@ let win = null;
 let tray = null;
 
 function startServer() {
-  const serverPath = path.join(__dirname, '..', 'server.js');
+  const serverPath = app.isPackaged
+    ? path.join(process.resourcesPath, 'server', 'server.js')
+    : path.join(__dirname, '..', 'server.js');
   serverProc = spawn(process.execPath, [serverPath], {
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+    // The installed app folder is read-only, so stream files go in the user's data folder
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', STREAMSIM_DATA_DIR: app.getPath('userData') },
     stdio: 'inherit',
   });
   serverProc.on('exit', () => { serverProc = null; });
@@ -34,11 +37,21 @@ function createWindow() {
     webPreferences: { nodeIntegration: false, contextIsolation: true },
   });
   win.loadURL(`http://127.0.0.1:${PORT}/`);
+  // GitHub, Ollama etc. open in the real browser; our own pages stay in the app
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith(`http://127.0.0.1:${PORT}/`)) return { action: 'allow' };
+    if (/^https?:/.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
   win.on('close', (e) => {
     if (!app.isQuitting) { e.preventDefault(); win.hide(); }
   });
 }
+// A second launch brings the running window forward instead of fighting over the port
+if (!app.requestSingleInstanceLock()) app.quit();
+else app.on('second-instance', () => { if (win) { win.show(); win.focus(); } });
 app.whenReady().then(() => {
+  if (!app.hasSingleInstanceLock()) return;
   startServer();
   waitForServer(createWindow);
   try {

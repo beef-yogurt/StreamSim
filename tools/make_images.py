@@ -211,6 +211,11 @@ if __name__ == '__main__':
     grid('v141.png','New in v1.4.1','Quieter overlay label, README images fixed.',[
         ('Tiny corner label','The simulated-chat label is now a small, low-opacity pill in the bottom corner. Still readable, out of the way.',PUR),
         ('Images that load','README image URLs cache-busted so GitHub serves fresh copies instead of stale broken ones.',GR)],cols=2)
+    grid('v150.png','New in v1.5.0','A tidier app, a more believable crowd, and a long list of fixes.',[
+        ('Tabbed controls','Four tabs instead of one long page, with what you need live up front. Scroll up in chat and it waits for you.',PUR),
+        ('Better chat','Fewer repeated lines, typos that match their corrections, fuller Spanish, Portuguese and German, and plugin emotes.',PK),
+        ('Steadier','No more crash on a bad address or runaway ffmpeg. Long streams stay fast, and Twitch chat reconnects itself.',CY),
+        ('Safer','Other websites and devices cannot drive StreamSim, and exports leave out your API key.',GR)],cols=2)
     grid('v142.png','New in v1.4.2','Overlay is just chat again.',[
         ('Chat only','The OBS overlay shows chat and nothing else — no viewer count, pinned box, or alert banners, like the first versions.',PUR),
         ('Alerts still in app','Follows, subs, raids and hype still show in the main window and play sounds there. The overlay stays clean.',GR)],cols=2)

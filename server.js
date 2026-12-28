@@ -1,4 +1,4 @@
-// StreamSim v1.4.3 — local fake-audience server. No npm dependencies.
+// StreamSim v1.5.0 — local fake-audience server. No npm dependencies.
 // - Serves the web UI on http://localhost:8787
 // - Listens for an OBS RTMP stream on rtmp://localhost:1935/live (stream key: stream)
 // - Turns it into low-latency HLS for the preview + a fresh snapshot every 2s
@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 
-const VERSION = '1.4.3';
+const VERSION = '1.5.0';
 const WEB_PORT = parseInt(process.env.STREAMSIM_WEB_PORT || '8787', 10);
 const RTMP_PORT = parseInt(process.env.STREAMSIM_RTMP_PORT || '1935', 10);
 // RTMP binds to localhost by default; set STREAMSIM_RTMP_BIND=0.0.0.0 to accept
@@ -30,7 +30,9 @@ function lanIp() {
 }
 const ROOT = __dirname;
 const PUBLIC = path.join(ROOT, 'public');
-const STREAM_DIR = path.join(ROOT, 'stream');
+// The desktop app points this at a writable folder; everyone else uses ./stream
+const STREAM_DIR = process.env.STREAMSIM_DATA_DIR
+  ? path.join(process.env.STREAMSIM_DATA_DIR, 'stream') : path.join(ROOT, 'stream');
 fs.mkdirSync(STREAM_DIR, { recursive: true });
 
 function findFfmpeg() {
@@ -67,16 +69,22 @@ function cleanStreamDir() {
 }
 
 let ingestStartedAt = 0;
+let ingestTimer = null;
+let ingestFailures = 0;
+// One pending restart at a time. (A failed spawn emits both 'error' and 'close';
+// scheduling from each of them doubled the number of ffmpeg launches every retry.)
+function scheduleIngest(ms) {
+  clearTimeout(ingestTimer);
+  ingestTimer = setTimeout(startIngest, ms);
+}
 function startIngest() {
   cleanStreamDir();
-  ingestState = 'waiting';
   liveSince = null;
-  lastError = '';
   ingestStartedAt = Date.now();
   const args = [
     '-hide_banner', '-loglevel', 'warning',
     '-listen', '1', '-timeout', '15000000',
-    '-i', `rtmp://0.0.0.0:${RTMP_PORT}/live/stream`,
+    '-i', `rtmp://${RTMP_BIND}:${RTMP_PORT}/live/stream`,
     // Preview: copy OBS's H.264/AAC straight into 1-second HLS segments
     '-map', '0:v:0', '-map', '0:a?',
     ...(TRANSCODE
@@ -90,32 +98,53 @@ function startIngest() {
     '-map', '0:v:0', '-vf', 'fps=1/2,scale=640:-2', '-q:v', '6',
     '-update', '1', '-f', 'image2', path.join(STREAM_DIR, 'latest.jpg'),
   ];
-  ingest = spawn(FFMPEG, args, { windowsHide: true });
-  ingest.stderr.on('data', (d) => {
-    const s = d.toString();
-    if (/error|invalid|failed/i.test(s)) lastError = s.trim().slice(0, 300);
+  const child = spawn(FFMPEG, args, { windowsHide: true });
+  ingest = child;
+  let errText = '';
+  let missing = false;
+  child.stderr.on('data', (d) => {
+    const t = d.toString();
+    if (/error|invalid|failed|in use|denied/i.test(t)) errText = t.trim().slice(0, 300);
   });
-  ingest.on('error', (e) => {
+  child.on('error', (e) => {
+    missing = true;
     ingestState = 'error';
-    lastError = 'ffmpeg not found (' + e.message + '). Run start.bat so it can install it.';
-    setTimeout(startIngest, 5000);
-  });
-  ingest.on('close', () => {
+    lastError = 'ffmpeg not found (' + e.message + '). Install it (start.bat does this on Windows) to use OBS RTMP mode.';
+    if (!ingestFailures++) console.log('[streamsim] ' + lastError);
     ingest = null;
-    if (ingestState === 'live') console.log('[streamsim] OBS stream ended — waiting for the next one.');
-    ingestState = 'waiting';
+    scheduleIngest(30000);
+  });
+  child.on('close', () => {
+    if (missing) return;
+    ingest = null;
+    const wasLive = ingestState === 'live';
+    if (wasLive) console.log('[streamsim] OBS stream ended — waiting for the next one.');
     liveSince = null;
-    setTimeout(startIngest, 1500); // re-arm the listener for the next stream
+    if (!wasLive && Date.now() - ingestStartedAt < 3000) {
+      // Died straight away: usually the RTMP port is taken. Say so and back off.
+      ingestFailures++;
+      ingestState = 'error';
+      lastError = errText || `ffmpeg could not listen on port ${RTMP_PORT}. Is another program using it?`;
+      if (ingestFailures === 1) console.log('[streamsim] ' + lastError);
+      return scheduleIngest(Math.min(30000, 1500 * 2 ** ingestFailures));
+    }
+    ingestState = 'waiting';
+    scheduleIngest(1500); // re-arm the listener for the next stream
   });
 }
 
 // "Live" = a fresh snapshot landed in the last 6 seconds.
 setInterval(() => {
   try {
-    const st = fs.statSync(path.join(STREAM_DIR, 'latest.jpg'));
+    const st = fs.statSync(path.join(STREAM_DIR, 'latest.jpg'), { throwIfNoEntry: false }) || { mtimeMs: 0 };
     const fresh = ingest && st.mtimeMs > ingestStartedAt && Date.now() - st.mtimeMs < 6000;
+    if (ingest && ingestState === 'error' && Date.now() - ingestStartedAt > 3000) {
+      ingestState = 'waiting'; lastError = ''; ingestFailures = 0; // listener is healthy again
+    }
     if (fresh && ingestState !== 'live') {
       ingestState = 'live';
+      lastError = '';
+      ingestFailures = 0;
       liveSince = Date.now();
       console.log('[streamsim] OBS stream is LIVE.');
     } else if (!fresh && ingestState === 'live') {
@@ -140,15 +169,62 @@ function sendJson(res, code, obj) {
   res.end(body);
 }
 
+/* ---------------- who may call what ----------------
+   StreamSim has no login, so a random website open in the same browser must not
+   be able to drive it, and phones on the Wi-Fi only get what the token allows. */
+const LOOPBACK = ['127.0.0.1', '::1', '::ffff:127.0.0.1'];
+// docker-compose publishes the port to localhost only, but inside the container
+// requests arrive from the bridge IP. It sets this so they still count as local.
+const TRUST_ALL = process.env.STREAMSIM_TRUST_NETWORK === '1';
+const EXTRA_HOSTS = (process.env.STREAMSIM_ALLOWED_HOSTS || '').toLowerCase().split(',').map((h) => h.trim()).filter(Boolean);
+function isLocal(req) { return TRUST_ALL || LOOPBACK.includes(req.socket.remoteAddress); }
+// Names other than these could be a DNS-rebinding page posing as this server.
+function hostAllowed(req) {
+  let host;
+  try { host = new URL('http://' + req.headers.host).hostname.toLowerCase(); } catch { return false; }
+  return host === 'localhost' || /^[\d.]+$/.test(host) || host.startsWith('[') ||
+    host === os.hostname().toLowerCase() || host.endsWith('.local') || EXTRA_HOSTS.includes(host);
+}
+function sameOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true; // same-page GETs, OBS, curl
+  try { return new URL(origin).host === req.headers.host; } catch { return false; }
+}
+function tokenOk(token) {
+  const a = Buffer.from(String(token || '')), b = Buffer.from(CONTROL_TOKEN);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+function trusted(req) { return isLocal(req) || tokenOk(req.headers['x-streamsim-token']); }
+function readBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) { reject(Object.assign(new Error('request too large'), { code: 413 })); req.resume(); }
+      else chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+function versionNewer(latest, current) {
+  const a = String(latest).replace(/^v/, '').split('.').map(Number);
+  const b = String(current).replace(/^v/, '').split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
+  return false;
+}
 
 /* One-click self-update: download the latest GitHub release zip and
    extract it over this folder. Only ever from beef-yogurt/StreamSim,
    only via this local endpoint. Restart start.bat afterwards. */
 async function selfUpdate() {
+  if (fs.existsSync(path.join(ROOT, '.git'))) throw new Error('this is a git clone — run "git pull" instead');
   const relRes = await fetch('https://api.github.com/repos/beef-yogurt/StreamSim/releases/latest',
     { headers: { 'User-Agent': 'StreamSim' } });
   if (!relRes.ok) throw new Error('could not reach GitHub releases');
   const rel = await relRes.json();
+  if (!versionNewer(rel.tag_name, VERSION)) return { updatedTo: 'v' + VERSION, upToDate: true };
   const asset = (rel.assets || []).find((a) => /^streamsim-v[\d.]+\.zip$/.test(a.name));
   if (!asset) throw new Error('no zip asset on latest release');
   const zipRes = await fetch(asset.browser_download_url, { headers: { 'User-Agent': 'StreamSim' } });
@@ -160,9 +236,10 @@ async function selfUpdate() {
   fs.rmSync(tmpDir, { recursive: true, force: true });
   fs.mkdirSync(tmpDir, { recursive: true });
   const { execFileSync } = require('child_process');
+  const psq = (v) => v.replace(/'/g, "''"); // folder names like O'Brien
   if (process.platform === 'win32') {
     execFileSync('powershell', ['-NoProfile', '-Command',
-      `Expand-Archive -Force -Path '${tmpZip}' -DestinationPath '${tmpDir}'`], { timeout: 120000 });
+      `Expand-Archive -Force -LiteralPath '${psq(tmpZip)}' -DestinationPath '${psq(tmpDir)}'`], { timeout: 120000 });
   } else {
     try { execFileSync('unzip', ['-o', tmpZip, '-d', tmpDir], { timeout: 120000 }); }
     catch { execFileSync('python3', ['-m', 'zipfile', '-e', tmpZip, tmpDir], { timeout: 120000 }); }
@@ -175,9 +252,24 @@ async function selfUpdate() {
   return { updatedTo: rel.tag_name, restart: true };
 }
 
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://localhost');
-  const p = decodeURIComponent(url.pathname);
+const server = http.createServer((req, res) => {
+  handle(req, res).catch((e) => {
+    if (e.code !== 413) console.error('[streamsim] request failed:', e.message);
+    if (!res.headersSent) sendJson(res, e.code === 413 ? 413 : 500, { error: String(e.message || e) });
+    else res.end();
+  });
+});
+
+async function handle(req, res) {
+  let url, p;
+  try {
+    url = new URL(req.url, 'http://localhost');
+    p = decodeURIComponent(url.pathname);
+  } catch { return sendJson(res, 400, { error: 'bad url' }); }
+  if (!hostAllowed(req)) return sendJson(res, 403, { error: 'unknown host — add it to STREAMSIM_ALLOWED_HOSTS' });
+  if (req.method !== 'GET' && req.method !== 'HEAD' && !sameOrigin(req)) {
+    return sendJson(res, 403, { error: 'cross-site request blocked' });
+  }
 
   if (p === '/api/status') {
     return sendJson(res, 200, {
@@ -188,12 +280,12 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (p === '/api/control-token') {
-    const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
-    if (!local) return sendJson(res, 403, { error: 'local only' });
+    if (!isLocal(req)) return sendJson(res, 403, { error: 'local only' });
     return sendJson(res, 200, { token: CONTROL_TOKEN, lanIp: lanIp(), webPort: WEB_PORT, webBind: WEB_BIND });
   }
 
   if (p === '/api/self-update' && req.method === 'POST') {
+    if (!isLocal(req)) return sendJson(res, 403, { error: 'local only' });
     try { return sendJson(res, 200, await selfUpdate()); }
     catch (e) { return sendJson(res, 500, { error: String(e.message || e) }); }
   }
@@ -211,22 +303,17 @@ const server = http.createServer(async (req, res) => {
   // Browser Source (overlay.html) polls them. Needed because OBS runs its
   // own browser, so BroadcastChannel can't reach it.
   if (p === '/api/overlay/event' && req.method === 'POST') {
-    let raw = '';
-    req.on('data', (c) => { raw += c; if (raw.length > 20000) req.destroy(); });
-    req.on('end', () => {
-      try {
-        const ev = JSON.parse(raw);
-        if (ev.type === 'control' && ev.token !== CONTROL_TOKEN) {
-          return sendJson(res, 403, { error: 'bad control token' });
-        }
-        delete ev.token;
-        ev.id = ++overlaySeq;
-        overlayEvents.push(ev);
-        if (overlayEvents.length > 150) overlayEvents.shift();
-        sendJson(res, 200, { ok: true, id: ev.id });
-      } catch { sendJson(res, 400, { error: 'bad event' }); }
-    });
-    return;
+    let ev;
+    try { ev = JSON.parse(await readBody(req, 20000)); } catch (e) { if (e.code) throw e; }
+    if (!ev || typeof ev !== 'object' || typeof ev.type !== 'string') return sendJson(res, 400, { error: 'bad event' });
+    if (ev.type === 'control' ? !tokenOk(ev.token) : !trusted(req)) {
+      return sendJson(res, 403, { error: 'bad control token' });
+    }
+    delete ev.token;
+    ev.id = ++overlaySeq;
+    overlayEvents.push(ev);
+    if (overlayEvents.length > 150) overlayEvents.shift();
+    return sendJson(res, 200, { ok: true, id: ev.id });
   }
   if (p === '/api/overlay') {
     const since = parseInt(url.searchParams.get('since') || '0', 10) || 0;
@@ -234,6 +321,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (p === '/api/kick') {
+    if (!trusted(req)) return sendJson(res, 403, { error: 'local only' });
     const channel = (url.searchParams.get('channel') || '').replace(/[^a-zA-Z0-9_-]/g, '');
     if (!channel) return sendJson(res, 400, { error: 'channel required' });
     try {
@@ -248,33 +336,31 @@ const server = http.createServer(async (req, res) => {
 
   // Optional AI brain proxy (OpenAI-compatible chat completions).
   if (p === '/api/ai' && req.method === 'POST') {
-    let raw = '';
-    req.on('data', (c) => { raw += c; if (raw.length > 8e6) req.destroy(); });
-    req.on('end', async () => {
-      try {
-        const { endpoint, apiKey, model, messages, maxTokens } = JSON.parse(raw);
-        let target = String(endpoint || '').trim().replace(/\/+$/, '');
-        if (!/^https?:\/\//.test(target)) throw new Error('endpoint must start with http:// or https://');
-        if (!target.endsWith('/chat/completions')) target += '/chat/completions';
-        const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 60000);
-        const upstream = await fetch(target, {
-          method: 'POST',
-          signal: ctrl.signal,
-          headers: {
-            'Content-Type': 'application/json',
-            ...(apiKey ? { Authorization: 'Bearer ' + apiKey } : {}),
-          },
-          body: JSON.stringify({ model, messages, max_tokens: maxTokens || 500, temperature: 0.9 }),
-        }).finally(() => clearTimeout(timer));
-        const text = await upstream.text();
-        res.writeHead(upstream.status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-        res.end(text);
-      } catch (e) {
-        sendJson(res, 502, { error: String(e && e.message || e) });
-      }
-    });
-    return;
+    // An open proxy would let anyone on the network spend your key or poke your LAN.
+    if (!trusted(req)) return sendJson(res, 403, { error: 'local only' });
+    const raw = await readBody(req, 8e6);
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 60000);
+    try {
+      const { endpoint, apiKey, model, messages, maxTokens } = JSON.parse(raw);
+      let target = String(endpoint || '').trim().replace(/\/+$/, '');
+      if (!/^https?:\/\//.test(target)) throw new Error('endpoint must start with http:// or https://');
+      if (!target.endsWith('/chat/completions')) target += '/chat/completions';
+      const upstream = await fetch(target, {
+        method: 'POST',
+        signal: ctrl.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(apiKey ? { Authorization: 'Bearer ' + apiKey } : {}),
+        },
+        body: JSON.stringify({ model, messages, max_tokens: maxTokens || 500, temperature: 0.9 }),
+      });
+      const text = await upstream.text();
+      res.writeHead(upstream.status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      return res.end(text);
+    } catch (e) {
+      return sendJson(res, 502, { error: ctrl.signal.aborted ? 'AI endpoint took longer than 60s' : String(e && e.message || e) });
+    } finally { clearTimeout(timer); }
   }
 
   // HLS preview segments
@@ -293,12 +379,19 @@ const server = http.createServer(async (req, res) => {
   // Static UI
   const rel = p === '/' ? 'index.html' : p.replace(/^\/+/, '');
   const file = path.join(PUBLIC, rel);
-  if (!file.startsWith(PUBLIC)) { res.writeHead(403); return res.end('forbidden'); }
+  if (!file.startsWith(PUBLIC + path.sep)) { res.writeHead(403); return res.end('forbidden'); }
   try {
     const data = fs.readFileSync(file);
     res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
     res.end(data);
   } catch { res.writeHead(404); res.end('not found'); }
+}
+
+server.on('error', (e) => {
+  console.error(e.code === 'EADDRINUSE'
+    ? `[streamsim] Port ${WEB_PORT} is already in use. Is StreamSim already running? Close it, or set STREAMSIM_WEB_PORT to another number.`
+    : '[streamsim] ' + e.message);
+  process.exit(1);
 });
 
 server.listen(WEB_PORT, WEB_BIND, () => {
@@ -309,5 +402,5 @@ server.listen(WEB_PORT, WEB_BIND, () => {
   startIngest();
 });
 
-process.on('SIGINT', () => { try { ingest && ingest.kill(); } catch {} process.exit(0); });
-process.on('SIGTERM', () => { try { ingest && ingest.kill(); } catch {} process.exit(0); });
+function shutdown() { try { ingest && ingest.kill(); } catch {} process.exit(0); }
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, shutdown);

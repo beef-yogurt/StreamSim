@@ -1,10 +1,10 @@
 @echo off
 setlocal
-title StreamSim v1.1.0
+title StreamSim
 cd /d "%~dp0"
 
 echo ============================================
-echo   StreamSim v1.1.0 - your own audience
+echo   StreamSim - your own audience
 echo ============================================
 echo.
 
@@ -49,6 +49,7 @@ echo Starting StreamSim... your browser will open in a few seconds.
 echo OBS settings:  Service = Custom,  Server = rtmp://localhost:1935/live,  Stream key = stream
 echo Keep this window open while you stream. Close it to stop StreamSim.
 echo.
-start "" /min powershell -NoProfile -Command "Start-Sleep 3; Start-Process 'http://localhost:8787'"
+if not defined STREAMSIM_WEB_PORT set "STREAMSIM_WEB_PORT=8787"
+start "" /min powershell -NoProfile -Command "Start-Sleep 3; Start-Process 'http://localhost:%STREAMSIM_WEB_PORT%'"
 "%NODE%" server.js
 pause

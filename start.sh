@@ -15,5 +15,6 @@ fi
 
 echo "OBS settings:  Service = Custom,  Server = rtmp://localhost:1935/live,  Stream key = stream"
 echo "Keep this terminal open while you stream. Ctrl+C stops StreamSim."
-( sleep 2; (command -v open >/dev/null && open http://localhost:8787) || (command -v xdg-open >/dev/null && xdg-open http://localhost:8787) ) >/dev/null 2>&1 &
+URL="http://localhost:${STREAMSIM_WEB_PORT:-8787}"
+( sleep 2; (command -v open >/dev/null && open "$URL") || (command -v xdg-open >/dev/null && xdg-open "$URL") ) >/dev/null 2>&1 &
 exec node server.js

@@ -18,13 +18,13 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Run tests
-        run: node tests/memory.test.js
+        run: node tests/memory.test.js && node tests/server.test.js
 
       - name: Build zip
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           mkdir -p "dist/StreamSim"
-          cp -r server.js start.bat start.sh README.md LICENSE public "dist/StreamSim/"
+          cp -r server.js start.bat start.sh start-desktop.bat README.md LICENSE public plugins desktop "dist/StreamSim/"
           mkdir -p "dist/StreamSim/stream"
           cd dist && zip -r "../streamsim-v${VERSION}.zip" StreamSim
 

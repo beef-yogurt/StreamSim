@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>StreamSim — your own audience</title>
 <link rel="stylesheet" href="style.css">
-<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js"></script>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%239147ff'/><path d='M12 9l11 7-11 7z' fill='white'/></svg>">
 </head>
 <body>
 <header>
-  <div class="brand">StreamSim <span class="ver">v1.4.2</span></div>
+  <div class="brand">StreamSim <span class="ver"></span></div>
   <div class="headSpacer"></div>
   <div class="headStats">
     <span id="liveBadge" class="badge off">OFFLINE</span>
@@ -65,7 +65,7 @@
 
     <div class="panel" id="panel-rtmp">
       <p><b>Stream from OBS straight into StreamSim.</b> In OBS: <i>Settings → Stream → Service: Custom…</i></p>
-      <div class="copyRow"><span>Server</span><code>rtmp://localhost:1935/live</code><button class="copyBtn" data-copy="rtmp://localhost:1935/live">Copy</button></div>
+      <div class="copyRow"><span>Server</span><code id="rtmpUrl">rtmp://localhost:1935/live</code><button id="rtmpCopy" class="copyBtn" data-copy="rtmp://localhost:1935/live">Copy</button></div>
       <div class="copyRow"><span>Stream key</span><code>stream</code><button class="copyBtn" data-copy="stream">Copy</button></div>
       <p class="hint">Then hit <b>Start Streaming</b> in OBS. It stays on your PC — nothing goes to Twitch/YouTube.
       For the snappiest preview set OBS <i>Settings → Output → Keyframe Interval: 1s</i> and an H.264 encoder.
@@ -93,8 +93,35 @@
       <button id="demoStart" class="primary">Start demo scene</button>
     </div>
 
+    <nav class="ctlTabs" id="ctlTabs" aria-label="Controls">
+      <button data-tab="live" class="active">🎬 Run the show</button>
+      <button data-tab="crowd">🧑‍🤝‍🧑 Your crowd</button>
+      <button data-tab="setup">🎨 Look &amp; connect</button>
+      <button data-tab="data">💾 Data &amp; updates</button>
+    </nav>
     <div class="controls">
-      <div class="ctlCard">
+      <div class="ctlCard" data-group="live">
+        <h3>👥 Audience</h3>
+        <label>Viewers <b id="viewerTargetLabel">250</b></label>
+        <input type="range" id="viewerSlider" min="0" max="100" value="38">
+        <div class="row">
+          <input type="number" id="viewerExact" min="0" max="1000000" value="250">
+          <button id="viewerSet">Set exact</button>
+        </div>
+        <label>Chat speed <b id="chatSpeedLabel"></b></label>
+        <input type="range" id="chatSpeed" min="0" max="100" value="45">
+        <div class="row wrap">
+          <button id="pauseChat">⏸ Pause chat</button>
+          <button id="raidBtn">🚨 Raid me</button>
+          <button id="hypeBtn">🔥 Hype train</button>
+        </div>
+        <div class="row">
+          <input type="text" id="chantText" placeholder="Make them chant… (e.g. LETS GO)" maxlength="40">
+          <button id="chantBtn">Chant</button>
+        </div>
+      </div>
+
+      <div class="ctlCard" data-group="setup">
         <h3>🎨 Appearance</h3>
         <label>Theme</label>
         <div class="themeRow" id="themeRow">
@@ -120,7 +147,7 @@
         <label class="check"><input type="checkbox" id="soundAlerts" checked> 🔔 Sound alerts (follow/sub/raid)</label>
       </div>
 
-      <div class="ctlCard">
+      <div class="ctlCard" data-group="live">
         <h3>🎲 Chat games</h3>
         <label>Poll question</label>
         <input type="text" id="pollQuestion" placeholder="e.g. Keep going or take a break?" maxlength="90">
@@ -142,39 +169,18 @@
         </div>
       </div>
 
-      <div class="ctlCard">
+      <div class="ctlCard" data-group="crowd">
         <h3>🧑‍🤝‍🧑 Your crowd</h3>
-        <p class="hint">Regulars are remembered between streams. Add your own names too — one per line, optionally <code>name|archetype|their dream</code> (archetypes: hype, cozy, dreamer, philosopher, gamer, questioner, emote, regular, newcomer, wholesome, chaotic, lurker).</p>
+        <p class="hint">Regulars are remembered between streams. Add your own names too, one per line (delete a line to remove someone), optionally <code>name|archetype|their dream</code> (archetypes: hype, cozy, dreamer, philosopher, gamer, questioner, emote, regular, newcomer, wholesome, chaotic, lurker).</p>
         <textarea id="customNames" rows="4" placeholder="yourbestfriend&#10;mod_sarah|regular|open a bakery&#10;quietlurker99|lurker"></textarea>
         <div class="row wrap">
-          <button id="customNamesSave" class="primary">Add to crowd</button>
+          <button id="customNamesSave" class="primary">Save crowd</button>
           <button id="regularsClear">Forget saved regulars</button>
         </div>
         <p class="hint" id="crowdStatus"></p>
       </div>
 
-      <div class="ctlCard">
-        <h3>👥 Audience</h3>
-        <label>Viewers <b id="viewerTargetLabel">250</b></label>
-        <input type="range" id="viewerSlider" min="0" max="100" value="38">
-        <div class="row">
-          <input type="number" id="viewerExact" min="0" max="1000000" value="250">
-          <button id="viewerSet">Set exact</button>
-        </div>
-        <label>Chat speed <b id="chatSpeedLabel"></b></label>
-        <input type="range" id="chatSpeed" min="0" max="100" value="45">
-        <div class="row wrap">
-          <button id="pauseChat">⏸ Pause chat</button>
-          <button id="raidBtn">🚨 Raid me</button>
-          <button id="hypeBtn">🔥 Hype train</button>
-        </div>
-        <div class="row">
-          <input type="text" id="chantText" placeholder="Make them chant… (e.g. LETS GO)" maxlength="40">
-          <button id="chantBtn">Chant</button>
-        </div>
-      </div>
-
-      <div class="ctlCard">
+      <div class="ctlCard" data-group="crowd">
         <h3>💬 What chat talks about</h3>
         <label>Reacting to the stream <b data-mixlabel="react"></b></label>
         <input type="range" data-mix="react" min="0" max="100" value="70">
@@ -205,7 +211,7 @@
         </select>
       </div>
 
-      <div class="ctlCard">
+      <div class="ctlCard" data-group="crowd">
         <h3>🙋 You (chat learns this)</h3>
         <label>Your name on stream</label>
         <input type="text" id="profileName" value="Matt" maxlength="30">
@@ -217,7 +223,7 @@
         <input type="text" id="profileDream" placeholder="e.g. finish the Civic, grow this channel, road trip" maxlength="120">
       </div>
 
-      <div class="ctlCard">
+      <div class="ctlCard" data-group="live">
         <h3>🎬 Poke the moment</h3>
         <p class="hint">Tell chat what just happened — they'll react like they saw it.</p>
         <div class="row wrap">
@@ -235,7 +241,7 @@
       </div>
 
 
-      <div class="ctlCard">
+      <div class="ctlCard" data-group="live">
         <h3>🎬 Stream tools</h3>
         <div class="row wrap">
           <button id="startingSoonBtn">⏳ Starting-soon countdown</button>
@@ -257,21 +263,29 @@
         <div id="recapBox" hidden></div>
       </div>
 
-      <div class="ctlCard">
-        <h3>💾 Your data &amp; updates</h3>
+      <div class="ctlCard" data-group="data">
+        <h3>⬆ Updates</h3>
         <p class="hint" id="updateStatus">Checking for updates…</p>
         <div class="row wrap">
           <button id="oneClickUpdate" class="primary">⬆ One-click update</button>
-          <button id="fanArtBtn">🎨 Channel emote fan art</button>
-          <a href="channel.html" target="_blank" rel="noopener"><button type="button">📺 Open channel page</button></a>
         </div>
         <p class="hint" id="repoStats">Loading repo stats…</p>
+      </div>
+
+      <div class="ctlCard" data-group="data">
+        <h3>📺 Channel, plugins &amp; phone</h3>
         <div class="row wrap">
+          <a class="btn" href="channel.html" target="_blank" rel="noopener">📺 Open channel page</a>
+          <button id="fanArtBtn">🎨 Channel emote fan art</button>
           <button id="pluginImportBtn">🧩 Install plugin (JSON)…</button>
           <input type="file" id="pluginFile" accept="application/json" hidden>
         </div>
         <p class="hint" id="pluginList"></p>
         <p class="hint" id="mobileLink">📱 Mobile companion…</p>
+      </div>
+
+      <div class="ctlCard" data-group="data">
+        <h3>💾 Backup &amp; OBS scene</h3>
         <div class="row wrap">
           <button id="exportSettings">⬇ Export settings + crowd</button>
           <button id="importSettingsBtn">⬆ Import…</button>
@@ -280,17 +294,17 @@
         <div class="row wrap">
           <button id="obsSceneExport">🧩 Download OBS scene collection</button>
         </div>
-        <p class="hint">OBS: Scene Collection → Import → pick the file. Overlay + dock come pre-wired. Settings export includes your crowd, regulars, profile, and channel lore.</p>
+        <p class="hint">OBS: Scene Collection → Import → pick the file. Overlay + dock come pre-wired. The export includes your crowd, profile, plugins, lore and past streams, but never your API key.</p>
       </div>
 
-      <div class="ctlCard wide">
+      <div class="ctlCard" data-group="crowd">
         <h3>🧠 Chat memory — last 5 minutes</h3>
         <p class="hint">Chat remembers what happened, what you said, and what you've been doing — and brings it back up. This is what they're working from right now:</p>
         <p class="hint" id="memoryTopics">Topics: just getting started</p>
         <ul id="memoryList" class="memoryList"></ul>
       </div>
 
-      <div class="ctlCard wide">
+      <div class="ctlCard" data-group="setup">
         <h3>🧠 AI brain <span class="hint">(optional — chat works without it)</span></h3>
         <p class="hint">Without this, bots watch motion, light, scene changes, volume, and your mic words.
         With a vision model, they actually <i>see</i> the frame and name what's on screen.
@@ -319,7 +333,7 @@
         <p class="hint" id="aiScene"></p>
       </div>
 
-      <div class="ctlCard wide">
+      <div class="ctlCard" data-group="setup">
         <h3>🟣 Real Twitch chat — synced in</h3>
         <p class="hint">Connect your channel and <b>real</b> Twitch messages appear here and in the overlay, mixed with the simulated crowd — and the crowd reacts to real chatters by name.
         This is read-only: StreamSim never posts to Twitch and needs no login.</p>
@@ -338,14 +352,14 @@
         <div class="row">
           <input type="text" id="ytVideo" placeholder="Video ID (from the live URL)" maxlength="30">
           <input type="password" id="ytKey" placeholder="YouTube Data API key">
-          <button id="ytConnect">Connect YouTube chat</button>
         </div>
+        <div class="row"><button id="ytConnect">Connect YouTube chat</button></div>
         <p class="hint" id="ytStatus">YouTube needs a free Data API v3 key from Google Cloud. Read-only, like the others.</p>
       </div>
 
-      <div class="ctlCard wide">
+      <div class="ctlCard" data-group="setup">
         <h3>🧩 OBS chat overlay &amp; log</h3>
-        <p class="hint">Put this chat on your OBS scene: add a <i>Browser Source</i> with this URL (transparent background, ~380×700 works well). It shows the simulated crowd, alerts, pinned messages, and real Twitch chat if connected — with a small “AI simulated chat” label in the corner so viewers know what's what:</p>
+        <p class="hint">Put this chat on your OBS scene: add a <i>Browser Source</i> with this URL (transparent background, ~380×700 works well). It shows chat only: the simulated crowd plus real chat if connected, with a small “AI simulated chat” label in the corner so viewers know what's what:</p>
         <div class="copyRow"><code id="overlayUrl">http://localhost:8787/overlay.html</code><button class="copyBtn" id="overlayCopy" data-copy="http://localhost:8787/overlay.html">Copy</button></div>
         <div class="row wrap">
           <button id="exportLog">⬇ Export chat log</button>
@@ -362,6 +376,7 @@
     </div>
     <div id="pinned" hidden></div>
     <div id="chat"></div>
+    <button id="chatResume" hidden></button>
     <div class="chatInputRow">
       <input type="text" id="streamerInput" placeholder="Talk to chat… ask them something" maxlength="300">
       <button id="streamerSend" class="primary">Chat</button>
@@ -369,6 +384,8 @@
   </aside>
 </main>
 
+<script src="vendor/hls.min.js"></script>
+<script src="vendor/qrcode.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

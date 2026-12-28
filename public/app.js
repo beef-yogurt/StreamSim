@@ -1,4 +1,4 @@
-// StreamSim v1.4.3 — simulated audience that watches your stream and chats.
+// StreamSim v1.5.0 — simulated audience that watches your stream and chats.
 'use strict';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -14,6 +14,16 @@ function fmt(n) {
   if (n >= 1e4) return (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K';
   return n.toLocaleString();
 }
+
+const APP_VERSION = '1.5.0';
+/* Opened from another computer on your network? Add ?token=… (from the mobile
+   link) so the server accepts this page. On this PC no token is needed. */
+const ACCESS_TOKEN = new URLSearchParams(location.search).get('token') || '';
+const postJson = (url, obj) => fetch(url, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', ...(ACCESS_TOKEN ? { 'X-StreamSim-Token': ACCESS_TOKEN } : {}) },
+  body: JSON.stringify(obj),
+});
 
 const S = {
   viewers: 0, target: 250, hype: 0, paused: false, live: false, source: 'rtmp',
@@ -119,6 +129,7 @@ const WANTS = [
 ];
 const bots = [];
 const usedNames = new Set();
+const MAX_BOTS = 600;
 /* Username generator: mimics the patterns real chatters use (lowercase
    mashups, birth years, underscores, fandom words, the odd typo) without
    copying any real person's name. */
@@ -160,7 +171,8 @@ function realisticName() {
 function makeBot(preset) {
   let name = preset && preset.name;
   if (!name) {
-    do { name = realisticName(); } while (usedNames.has(name.toLowerCase()));
+    do { name = (S.language && S.language !== 'en' && chance(0.5) && localizedName()) || realisticName(); }
+    while (usedNames.has(name.toLowerCase()));
   }
   if (usedNames.has(name.toLowerCase())) return bots.find((b) => b.name.toLowerCase() === name.toLowerCase());
   usedNames.add(name.toLowerCase());
@@ -171,12 +183,22 @@ function makeBot(preset) {
     name, color: (preset && preset.color) || pick(COLORS), arch, badge,
     dream: (preset && preset.dream) || pick(DREAMS), want: pick(WANTS),
     activity: (preset && preset.activity) || (arch === 'lurker' ? rand(0.05, 0.3) : arch === 'regular' || arch === 'hype' ? rand(1.2, 2.4) : rand(0.4, 1.4)),
-    msgs: (preset && preset.msgs) || 0, joinedAt: Date.now(), mood: rand(-1, 1), lastMsg: '', greeted: false,
+    msgs: (preset && preset.msgs) || 0, sessionMsgs: 0, joinedAt: Date.now(), mood: rand(-1, 1), lastMsg: '', greeted: false,
     custom: !!(preset && preset.custom), visits: (preset && preset.visits) || 1,
     firstSeen: (preset && preset.firstSeen) || Date.now(),
   };
   bots.push(bot);
+  if (bots.length > MAX_BOTS) {
+    // New faces keep arriving; let the quietest stranger leave so long streams stay fast
+    const i = bots.findIndex((b) => b !== bot && !b.custom && b.visits === 1 && b.msgs < 3);
+    if (i >= 0) removeBot(bots[i]);
+  }
   return bot;
+}
+function removeBot(bot) {
+  const i = bots.indexOf(bot);
+  if (i < 0) return;
+  bots.splice(i, 1);
 }
 /* Persistent regulars + custom crowd, remembered between streams */
 function loadSavedCrowd() {
@@ -191,7 +213,9 @@ function loadSavedCrowd() {
   } catch {}
   return loaded;
 }
+let restoring = false;
 function saveRegulars() {
+  if (restoring) return;
   try {
     const top = bots.filter((b) => !b.custom && b.msgs >= 3)
       .sort((a, b) => b.msgs - a.msgs).slice(0, 60)
@@ -204,18 +228,22 @@ setInterval(saveRegulars, 30000);
 window.addEventListener('beforeunload', saveRegulars);
 while (bots.length < 220) makeBot();
 function pickBot() {
-  // weighted by activity; occasionally a brand-new face shows up
-  if (chance(0.04)) return makeBot();
-  let total = 0;
-  for (const b of bots) total += b.activity;
-  let r = Math.random() * total;
-  for (const b of bots) { r -= b.activity; if (r <= 0) return b; }
-  return pick(bots);
+  // weighted by activity and by who's usually awake now; sometimes a new face shows up
+  if (!S.subOnly && chance(0.04)) return makeBot();
+  let pool = bots;
+  if (S.subOnly) { const subs = bots.filter((b) => b.badge); if (subs.length > 8) pool = subs; }
+  const hour = new Date().getHours();
+  const weights = pool.map((b) => b.activity * botAwakeWeight(b, hour));
+  let r = Math.random() * weights.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < pool.length; i++) { r -= weights[i]; if (r <= 0) return pool[i]; }
+  return pick(pool);
 }
 
 /* ---------------- message templates ---------------- */
 const EMOTES = ['PogChamp','KEKW','LUL','monkaS','o7','<3','Pog','HYPERCLAP','PepeHands','catJAM','BASED','W','GG','letsgooo','PogU','Sadge','Aware','peepoHappy','EZ','Clap','🔥','😂','👀','💜','✨','🙌','😭','🤯'];
-const emoteSpam = () => Array.from({ length: randi(2, 6) }, () => pick(EMOTES)).join(' ');
+const pluginEmotes = () => (S.plugins || []).flatMap((p) => p.emotes || []);
+const anyEmote = () => { const extra = pluginEmotes(); return extra.length && chance(0.3) ? pick(extra) : pick(EMOTES); };
+const emoteSpam = () => Array.from({ length: randi(2, 6) }, anyEmote).join(' ');
 const P = () => S.profile;
 const nm = () => P().name || 'streamer';
 
@@ -288,6 +316,32 @@ const KEYWORD_LINES = [
 const chatEl = $('#chat');
 const bc = ('BroadcastChannel' in window) ? new BroadcastChannel('streamsim') : null;
 const chatLog = [];
+/* Chat follows new messages until you scroll up to read, then waits for you */
+let chatFollow = true, chatMissed = 0;
+function updateChatResume() {
+  const btn = $('#chatResume');
+  btn.hidden = chatFollow;
+  btn.textContent = chatMissed ? `⬇ ${chatMissed > 99 ? '99+' : chatMissed} new message${chatMissed === 1 ? '' : 's'}` : '⬇ Back to live chat';
+}
+function setChatFollow(on) {
+  if (on === chatFollow) return;
+  chatFollow = on; chatMissed = 0; updateChatResume();
+}
+// Let go on the first upward nudge: in a fast chat the next message would snap it back
+let chatLastTop = 0, chatLetGoAt = 0, chatTouchY = 0;
+function letGoOfChat() { if (chatEl.scrollTop > 0) { chatLetGoAt = Date.now(); setChatFollow(false); } }
+chatEl.addEventListener('wheel', (e) => { if (e.deltaY < 0) letGoOfChat(); }, { passive: true });
+chatEl.addEventListener('touchstart', (e) => { chatTouchY = e.touches[0].clientY; }, { passive: true });
+chatEl.addEventListener('touchmove', (e) => { if (e.touches[0].clientY > chatTouchY + 4) letGoOfChat(); }, { passive: true });
+chatEl.addEventListener('scroll', () => {
+  const fromBottom = chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight;
+  if (fromBottom < 3) { if (Date.now() - chatLetGoAt > 400) setChatFollow(true); } // a late event from the last message isn't you
+  else if (chatEl.scrollTop < chatLastTop) setChatFollow(false);
+  chatLastTop = chatEl.scrollTop;
+});
+$('#chatResume').addEventListener('click', () => {
+  chatFollow = true; chatMissed = 0; chatEl.scrollTop = chatEl.scrollHeight; updateChatResume();
+});
 let lastViewerRelay = 0;
 function broadcast(obj) {
   try { bc && bc.postMessage(obj); } catch {}
@@ -296,9 +350,7 @@ function broadcast(obj) {
     if (Date.now() - lastViewerRelay < 5000) return;
     lastViewerRelay = Date.now();
   }
-  fetch('/api/overlay/event', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj),
-  }).catch(() => {});
+  postJson('/api/overlay/event', obj).catch(() => {});
 }
 function addMsg({ name, color, badge = '', text, kind = '' }) {
   const div = document.createElement('div');
@@ -307,12 +359,12 @@ function addMsg({ name, color, badge = '', text, kind = '' }) {
     div.textContent = text;
   } else {
     const safe = emoteChipify(esc(text)).replace(/@([A-Za-z0-9_]+)/g, '<span class="mention">@$1</span>');
-    div.innerHTML = `${badge ? `<span class="badgeIcon">${badge}</span>` : ''}<span class="name" style="color:${color}">${esc(name)}</span><span>: ${safe}</span>`;
+    div.innerHTML = `${badge ? `<span class="badgeIcon">${badge}</span>` : ''}<span class="name" style="color:${esc(color)}">${esc(name)}</span><span>: ${safe}</span>`;
   }
-  const nearBottom = chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight < 140;
   chatEl.appendChild(div);
   while (chatEl.children.length > (S.perfMode ? 110 : 320)) chatEl.removeChild(chatEl.firstChild);
-  if (nearBottom) chatEl.scrollTop = chatEl.scrollHeight;
+  if (chatFollow) chatEl.scrollTop = chatEl.scrollHeight;
+  else { chatMissed++; updateChatResume(); }
   if (kind === 'alertMsg') remember('alert', `${name} ${text}`);
   S.stats.msgs++; S.msgTimes.push(Date.now());
   chatLog.push(`[${new Date().toLocaleTimeString()}] ${name}: ${text}`);
@@ -320,7 +372,7 @@ function addMsg({ name, color, badge = '', text, kind = '' }) {
   broadcast({ type: 'msg', name, color, badge, text, kind });
 }
 function botSay(bot, text) {
-  bot.msgs++; bot.lastMsg = text;
+  bot.msgs++; bot.sessionMsgs++; bot.lastMsg = text;
   addMsg({ name: bot.name, color: bot.color, badge: bot.badge, text });
   S.recent.push({ name: bot.name, text, at: Date.now() });
   if (S.recent.length > 30) S.recent.shift();
@@ -329,7 +381,7 @@ function systemSay(text) { addMsg({ name: 'StreamSim', color: '#9147ff', text, k
 
 let alertQueue = [], alertShowing = false;
 function showAlert(title, sub) {
-  alertQueue.push({ title, sub });
+  if (alertQueue.length < 8) alertQueue.push({ title, sub }); // a flood would play for minutes
   broadcast({ type: 'alert', title, sub });
   if (!alertShowing) nextAlert();
 }
@@ -515,7 +567,7 @@ function generateLine(bot) {
   // 5 minutes. Generic filler only fills the gaps.
   if (chance(0.07)) { const ll = loreLine(); if (ll) return ll; }
   if (chance(0.16)) { const pl = packLine(); if (pl) return pl; }
-  if (chance(0.10)) { const ll2 = localizedLine(); if (ll2) return ll2; }
+  if (chance(0.6)) { const ll2 = localizedLine(); if (ll2) return ll2; }
   if (chance(0.08)) { const pg = pluginLine(); if (pg) return pg; }
   if (chance(0.05)) return emoteLine();
   if (chance(0.04)) return daypartLine();
@@ -534,6 +586,20 @@ function generateLine(bot) {
   if ((r -= m.dreams) < 0) return pick(DREAM_LINES)(bot);
   return pick(BANTER)(bot, recent && recent.name !== bot.name ? recent : null);
 }
+/* Same line twice in a minute is the giveaway that chat is simulated: re-roll repeats */
+const recentLines = [];
+const lineKey = (t) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+function freshLine(bot) {
+  let line = '';
+  for (let i = 0; i < 8; i++) {
+    line = generateLine(bot);
+    if (!recentLines.includes(lineKey(line))) break;
+  }
+  const key = lineKey(line);
+  if (key) recentLines.push(key);
+  if (recentLines.length > 70) recentLines.shift();
+  return line;
+}
 const burstQueue = []; // {at, text|null, event|null}
 function queueBurst(lines, spreadMs = 6000) {
   lines.forEach((text) => burstQueue.push({ at: Date.now() + Math.random() * spreadMs, text }));
@@ -546,6 +612,7 @@ const EVENT_LABELS = {
 };
 function pushEvent(type, count) {
   remember('event', type);
+  if (type === 'raid') S.lastRaidAt = Date.now();
   const lines = EVENT_LINES[type] || EVENT_LINES.action;
   const n = count || clamp(Math.round(Math.log10(S.viewers + 10) * rand(2.5, 5)), 3, 22);
   const out = [];
@@ -564,11 +631,14 @@ setInterval(() => {
   // due burst messages first
   for (let i = burstQueue.length - 1; i >= 0; i--) {
     if (burstQueue[i].at <= now && !S.paused) {
-      botSay(pickBot(), burstQueue[i].text);
+      const text = burstQueue[i].text;
+      let bot = pickBot();
+      for (let t = 0; t < 4 && text.includes('@' + bot.name); t++) bot = pickBot(); // nobody @s themselves
+      botSay(bot, text);
       burstQueue.splice(i, 1);
     }
   }
-  if (S.paused) return;
+  if (S.paused || S.viewers < 1) return; // an empty room is quiet
   const speedFactor = 0.15 + (S.chatSpeed / 100) * 2.6;
   let rate = (0.06 + Math.pow(Math.log10(S.viewers + 1), 2) * 0.42) * speedFactor * (1 + S.hype * 0.9);
   rate = clamp(rate * flowMultiplier() * (S.slowMode ? 0.35 : 1), 0.02, 13);
@@ -582,7 +652,7 @@ setInterval(() => {
         ? pick(['back again, missed this stream', 'returning regular reporting in o/', 'day ' + bot.visits + ' of watching ' + nm() + ', still here', 'hello again chat, good to see familiar names'])
         : chance(0.3) ? pick(['first time here, found this stream randomly and I\'m staying','new here! what did I miss','first stream, hi everyone','lurked for a week, finally chatting']) : pick(EVENT_LINES.greeting));
     }
-    else botSay(bot, generateLine(bot));
+    else botSay(bot, freshLine(bot));
   }
 }, 250);
 
@@ -590,13 +660,13 @@ setInterval(() => {
 setInterval(() => {
   const drift = (S.target - S.viewers) * 0.06;
   const swell = Math.sin(Date.now() / 240000) * S.target * 0.03;
-  const noise = S.viewers * rand(-0.012, 0.014) + rand(-1.5, 2) + (swell - (S._lastSwell || 0));
+  const noise = S.viewers * rand(-0.012, 0.014) + (S.target ? rand(-1.5, 2) : 0) + (swell - (S._lastSwell || 0));
   S._lastSwell = swell;
   S.viewers = Math.max(0, S.viewers + drift + noise + S.hype * S.target * 0.004);
   $('#viewerCount').textContent = fmt(S.viewers);
   $('#channelViewers').textContent = fmt(S.viewers);
   broadcast({ type: 'viewers', n: Math.round(S.viewers) });
-  const active = Math.min(Math.round(S.viewers), bots.filter((b) => b.msgs > 0).length + randi(3, 18));
+  const active = Math.min(Math.round(S.viewers), bots.filter((b) => b.sessionMsgs > 0).length + randi(3, 18));
   $('#chatterCount').textContent = S.viewers > 0 ? `${fmt(active)} chatting` : '';
   // organic follows / subs / bits, scaled gently with audience size
   const scale = Math.log10(S.viewers + 1);
@@ -625,7 +695,8 @@ setInterval(() => {
   $('#statFollows').textContent = fmt(S.stats.follows);
   $('#statSubs').textContent = fmt(S.stats.subs);
   $('#statBits').textContent = fmt(S.stats.bits);
-  S.msgTimes = S.msgTimes.filter((t) => now0() - t < 60000);
+  $('#channelMeta').textContent = fmt(totalFollowers()) + ' followers';
+  S.msgTimes = S.msgTimes.filter((t) => Date.now() - t < 60000);
   $('#statRate').textContent = S.msgTimes.length;
   // Mood changes at most once every 10 minutes — it's a vibe, not a ticker.
   const desiredMood = S.hype > 1.6 ? '🔥 electric' : S.hype > 0.7 ? 'hyped' : S.scene.activity === 'calm' ? 'cozy' : 'locked in';
@@ -634,9 +705,8 @@ setInterval(() => {
     S.moodChangedAt = Date.now();
   }
   $('#statMood').textContent = S.moodLabel;
-  const up = Math.floor((Date.now() - (S.liveSince || S.startedAt)) / 1000);
+  const up = S.liveSince ? Math.floor(((S.live ? Date.now() : S.offlineAt) - S.liveSince) / 1000) : 0;
   $('#uptime').textContent = `${Math.floor(up / 3600)}:${String(Math.floor(up / 60) % 60).padStart(2, '0')}:${String(up % 60).padStart(2, '0')}`;
-  function now0() { return Date.now(); }
 }, 1000);
 
 // viewer graph
@@ -651,14 +721,17 @@ setInterval(() => {
     const x = (i / 89) * c.width, y = c.height - 3 - (v / max) * (c.height - 8);
     i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
   });
-  ctx.strokeStyle = '#9147ff'; ctx.lineWidth = 2; ctx.stroke();
-  ctx.lineTo(c.width, c.height); ctx.lineTo(0, c.height); ctx.closePath();
-  ctx.fillStyle = 'rgba(145,71,255,.18)'; ctx.fill();
+  const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#9147ff';
+  ctx.strokeStyle = accent; ctx.lineWidth = 2; ctx.stroke();
+  ctx.lineTo((S.viewerHistory.length - 1) / 89 * c.width, c.height); ctx.lineTo(0, c.height); ctx.closePath();
+  ctx.globalAlpha = 0.18; ctx.fillStyle = accent; ctx.fill(); ctx.globalAlpha = 1;
 }, 2000);
 
 function setLive(on, label) {
+  // A short drop is the same stream; a longer gap starts a new one
+  if (on && !S.live && (!S.liveSince || Date.now() - S.offlineAt > 120000)) S.liveSince = Date.now();
+  if (!on && S.live) S.offlineAt = Date.now();
   S.live = on;
-  if (on && !S.liveSince) S.liveSince = Date.now();
   const badge = $('#liveBadge');
   badge.textContent = on ? '● LIVE' : 'OFFLINE';
   badge.classList.toggle('off', !on);
@@ -668,7 +741,7 @@ function setLive(on, label) {
 
 /* ---------------- sources: RTMP / camera / screen / demo ---------------- */
 const video = $('#stage');
-let currentStream = null, hls = null, rtmpLive = false, demoRunning = false, demoPhase = 'calm';
+let currentStream = null, hls = null, rtmpLive = false, demoRunning = false, demoRun = 0, demoPhase = 'calm';
 
 function stopStream() {
   if (currentStream) { currentStream.getTracks().forEach((t) => t.stop()); currentStream = null; }
@@ -695,10 +768,12 @@ async function pollRtmp() {
     rtmpLive = st.ingest === 'live';
     $('#rtmpStatus').textContent = rtmpLive
       ? '🟢 OBS is streaming into StreamSim — chat is watching'
+      : st.ingest === 'error' ? '⚠ ' + (st.lastError || 'the OBS listener could not start')
       : 'waiting for OBS… (hit Start Streaming in OBS)';
+    if (st.rtmp && $('#rtmpUrl').textContent !== st.rtmp) { $('#rtmpUrl').textContent = st.rtmp; $('#rtmpCopy').dataset.copy = st.rtmp; }
     if (rtmpLive && !was && S.source === 'rtmp') { stopStream(); playHls(); setLive(true, '📡 OBS stream connected — chat can see you now'); pushEvent('greeting', 8); }
     if (!rtmpLive && was && S.source === 'rtmp') { setLive(false); systemSay('OBS stream ended. Chat is still here hanging out.'); }
-  } catch { $('#rtmpStatus').textContent = 'server not reachable — is start.bat still running?'; }
+  } catch { $('#rtmpStatus').textContent = 'StreamSim server not reachable. Is its window still open?'; }
 }
 setInterval(pollRtmp, 2000); pollRtmp();
 
@@ -718,6 +793,7 @@ async function startCamera(deviceId) {
       audio: false,
     });
     video.srcObject = currentStream;
+    currentStream.getVideoTracks()[0].addEventListener('ended', () => { setLive(false); systemSay('Camera disconnected.'); });
     await video.play();
     setLive(true, '🎥 Camera live — chat is watching');
     pushEvent('greeting', 7);
@@ -726,15 +802,16 @@ async function startCamera(deviceId) {
     sel.innerHTML = devices.map((d, i) => `<option value="${d.deviceId}">${esc(d.label || 'Camera ' + (i + 1))}</option>`).join('');
     sel.hidden = devices.length < 2;
     if (deviceId) sel.value = deviceId;
-  } catch (e) { systemSay('Camera blocked: ' + e.message + ' — allow camera access in Chrome and try again.'); }
+  } catch (e) { setLive(false); systemSay('Camera blocked: ' + e.message + ' — allow camera access in Chrome and try again.'); }
 }
 $('#camStart').addEventListener('click', () => startCamera());
 $('#camSelect').addEventListener('change', (e) => startCamera(e.target.value));
 
 $('#screenStart').addEventListener('click', async () => {
   try {
-    stopStream();
-    currentStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+    const shared = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+    stopStream(); // only once something new is picked, so cancelling keeps the current source
+    currentStream = shared;
     video.srcObject = currentStream;
     await video.play();
     setLive(true, '🖥 Screen shared — chat is watching');
@@ -748,6 +825,7 @@ $('#screenStart').addEventListener('click', async () => {
 $('#demoStart').addEventListener('click', () => {
   stopStream();
   demoRunning = true;
+  const run = ++demoRun; // a second click must not leave two loops drawing
   video.hidden = true;
   const c = $('#demoCanvas'); c.hidden = false;
   setLive(true, '🎮 Demo scene live — chat is watching the fake game');
@@ -757,7 +835,7 @@ $('#demoStart').addEventListener('click', () => {
   const phases = ['calm', 'fight', 'calm', 'fight', 'victory'];
   let phaseIdx = 0;
   (function frame() {
-    if (!demoRunning) return;
+    if (!demoRunning || run !== demoRun) return;
     t += 0.016;
     if (Date.now() > phaseUntil) {
       phaseIdx = (phaseIdx + 1) % phases.length;
@@ -862,8 +940,8 @@ setInterval(() => {
 
 /* ---------------- on-screen text (OCR) ----------------
    Reads words actually on your stream (menus, scores, titles, signs)
-   locally in the browser so chat can reference them. Loads Tesseract.js
-   from CDN on first use; if offline/blocked it just stays off. */
+   locally in the browser so chat can reference them. Tesseract.js is bundled
+   in vendor/ and only loads once you go live. */
 let ocrWorker = null, ocrLoading = false, ocrBusy = false;
 async function ensureOcr() {
   if (ocrWorker || ocrLoading) return ocrWorker;
@@ -915,14 +993,16 @@ async function ocrTick() {
     const lines = (data.text || '').split('\n').map((l) => l.trim())
       .filter((l) => l.length >= 3 && /[a-zA-Z]{3,}/.test(l) && (l.match(/[a-zA-Z]/g) || []).length / l.length > 0.55);
     if (lines.length) {
-      const phrase = lines.sort((a, b) => b.length - a.length)[0].replace(/\s+/g, ' ').slice(0, 48);
+      const phrase = lines.sort((a, b) => b.length - a.length)[0]
+        .replace(/\s+/g, ' ').replace(/^[^\p{L}\p{N}]+/u, '') // OCR turns icons into stray punctuation
+        .replace(/^(.{0,48})(\s.*)?$/, '$1').slice(0, 48);
       const words = contentWords(lines.join(' ')).filter((x) => x.length >= 4);
       if (phrase && phrase !== S.scene.screenText) {
         S.scene.screenText = phrase;
         S.scene.screenWords = words.slice(0, 8);
         S.scene.screenAt = Date.now();
         noteTopics(phrase);
-        remember('saw', 'on-screen text: ' + phrase);
+        remember('saw', `"${phrase}" on screen`);
       } else if (phrase) S.scene.screenAt = Date.now();
     }
   } catch {}
@@ -958,16 +1038,19 @@ $('#micBtn').addEventListener('click', () => {
   if (!SR) { $('#micStatus').textContent = 'Speech recognition needs Chrome. Everything else still works.'; return; }
   if (micOn) { micOn = false; recognition && recognition.stop(); $('#micBtn').textContent = '🎙 Start listening to me'; $('#micStatus').textContent = 'Mic listener off.'; $('#heardBar').hidden = true; return; }
   recognition = new SR();
-  recognition.continuous = true; recognition.interimResults = true; recognition.lang = 'en-US';
+  recognition.continuous = true; recognition.interimResults = true; 
+  recognition.lang = { es: 'es-ES', pt: 'pt-BR', de: 'de-DE' }[S.language] || 'en-US';
   recognition.onresult = (e) => {
     let interim = '', final = '';
-    for (const res of e.results) { if (res.isFinal) final += res[0].transcript; else interim += res[0].transcript; }
+    // Only what's new: e.results also holds every earlier sentence of the session
+    for (const res of [...e.results].slice(e.resultIndex)) { if (res.isFinal) final += res[0].transcript; else interim += res[0].transcript; }
     const heard = (final || interim).trim();
     if (heard) { $('#heardBar').hidden = false; $('#heardText').textContent = '“' + heard + '”'; }
     if (final.trim()) onStreamerSpeech(final.trim());
   };
   recognition.onend = () => { if (micOn) { try { recognition.start(); } catch {} } };
-  recognition.onerror = (e) => { $('#micStatus').textContent = 'Mic: ' + e.error + (e.error === 'not-allowed' ? ' — allow microphone access in Chrome.' : ''); };
+  recognition.onerror = (e) => { $('#micStatus').textContent = 'Mic: ' + e.error + (e.error === 'not-allowed' ? ' — allow microphone access in Chrome.' : '');
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { micOn = false; $('#micBtn').textContent = '🎙 Start listening to me'; } };
   micOn = true;
   try { recognition.start(); } catch {}
   $('#micBtn').textContent = '⏹ Stop listening';
@@ -1092,7 +1175,9 @@ function streamerSay() {
   addMsg({ name: nm(), color: '#bf94ff', badge: '🎥', text, kind: 'streamer' });
   remember(isQuestion(text) ? 'question' : 'said', text);
   noteTopics(text);
+  S.lastTalkAt = Date.now(); S.silenceWarned = false;
   if (text.startsWith('!') && handleCommand(text, nm())) return;
+  markQuestionsAnswered();
   const pin = $('#pinned');
   pin.hidden = false;
   pin.innerHTML = `<span class="pinTag">📌 PINNED BY ${esc(nm().toUpperCase())}</span><br>${esc(text)}`;
@@ -1110,7 +1195,7 @@ $('#streamerInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') 
 const AI_PRESETS = {
   ollama: { endpoint: 'http://localhost:11434/v1', model: 'moondream' },
   lmstudio: { endpoint: 'http://localhost:1234/v1', model: 'local-model' },
-  gemini: { endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.0-flash' },
+  gemini: { endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-3.5-flash-lite' },
   openai: { endpoint: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
   openrouter: { endpoint: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini' },
   custom: { endpoint: '', model: '' },
@@ -1149,17 +1234,15 @@ ${memorySummary() || '(stream just started)'}
 ${topTopic() ? `Main topic lately: ${topTopic()}.` : ''}
 Look at this frame. Reply with ONLY JSON: {"scene":"short phrase for what is on screen, max 8 words","mood":"one word","lines":["8 short chat messages from different viewers. Mix: react to this exact frame, call back to something from the last 5 minutes above, answer any recent question the streamer asked, talk about the streamer, or share a hope/dream/want. Casual Twitch chat style, varied, some with emotes like PogChamp KEKW <3. No usernames in the text."]}`;
   try {
-    const resp = await fetch('/api/ai', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        endpoint: $('#aiEndpoint').value.trim(), apiKey: $('#aiKey').value.trim(),
-        model: $('#aiModel').value.trim(), maxTokens: 450,
-        messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: img } }] }],
-      }),
+    const resp = await postJson('/api/ai', {
+      endpoint: $('#aiEndpoint').value.trim(), apiKey: $('#aiKey').value.trim(),
+      model: $('#aiModel').value.trim(), maxTokens: 450,
+      messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: img } }] }],
     });
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.error?.message || data.error || ('HTTP ' + resp.status));
     const text = data.choices?.[0]?.message?.content || '';
+    if (!text.includes('{')) throw new Error('the model did not answer with JSON');
     const json = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
     if (json.scene && json.scene !== S.scene.aiDesc) remember('saw', json.scene);
     if (json.scene) { S.scene.aiDesc = json.scene; S.scene.aiMood = json.mood || ''; noteTopics(json.scene); }
@@ -1185,58 +1268,86 @@ $('#aiInterval').addEventListener('input', (e) => {
 /* ---------------- real Twitch chat, synced IN (read-only) ----------------
    Real viewers' messages appear here + in the overlay, and the simulated
    crowd reacts to them. Nothing is posted back to Twitch. */
-let twitchWs = null, twitchChannel = '';
+let twitchWs = null, twitchChannel = '', twitchRetries = 0, twitchTimer = null;
+function parseTwitchLine(line) {
+  const m = line.match(/^(?:@([^ ]+) )?:([^! ]+)![^ ]+ PRIVMSG #[^ ]+ :(.+)$/);
+  if (!m) return null;
+  const tags = Object.fromEntries((m[1] || '').split(';').map((kv) => kv.split('=')));
+  return {
+    name: tags['display-name'] || m[2], color: tags.color || '#a970ff',
+    text: m[3].replace(/^\u0001ACTION (.*?)\u0001?$/, '$1'), // "/me waves"
+  };
+}
 function connectTwitch(channel) {
   disconnectTwitch();
-  twitchChannel = channel.toLowerCase().replace(/^#/, '').trim();
-  if (!twitchChannel) return;
-  twitchWs = new WebSocket('wss://irc-ws.chat.twitch.tv:443');
+  twitchChannel = channel.toLowerCase().replace(/^(https?:\/\/)?(www\.)?twitch\.tv\//, '').replace(/[^a-z0-9_]/g, '');
+  if (!twitchChannel) { $('#twitchStatus').textContent = 'Enter your Twitch channel name first.'; return; }
+  $('#twitchConnect').textContent = 'Disconnect';
+  openTwitch();
+}
+function openTwitch() {
+  const ws = twitchWs = new WebSocket('wss://irc-ws.chat.twitch.tv:443');
   $('#twitchStatus').textContent = 'Connecting to #' + twitchChannel + '…';
-  twitchWs.onopen = () => {
-    twitchWs.send('CAP REQ :twitch.tv/tags twitch.tv/commands');
-    twitchWs.send('NICK justinfan' + randi(10000, 99999)); // anonymous read-only
-    twitchWs.send('JOIN #' + twitchChannel);
+  ws.onopen = () => {
+    ws.send('CAP REQ :twitch.tv/tags twitch.tv/commands');
+    ws.send('NICK justinfan' + randi(10000, 99999)); // anonymous read-only
+    ws.send('JOIN #' + twitchChannel);
   };
-  twitchWs.onmessage = (ev) => {
+  ws.onmessage = (ev) => {
+    if (ws !== twitchWs) return;
     for (const line of String(ev.data).split('\r\n')) {
       if (!line) continue;
-      if (line.startsWith('PING')) { twitchWs.send('PONG :tmi.twitch.tv'); continue; }
-      if (line.includes(' 366 ')) { // end of NAMES = joined
+      if (line.startsWith('PING')) { ws.send('PONG :tmi.twitch.tv'); continue; }
+      if (/^:\S+ 366 /.test(line)) { // end of NAMES = joined
         $('#twitchStatus').textContent = '🟣 Synced with twitch.tv/' + twitchChannel + ' — real chat shows here and in the overlay. StreamSim never posts to Twitch.';
-        systemSay('🟣 Real Twitch chat connected (#' + twitchChannel + ') — say hi to the real ones, chat!');
-        queueBurst(['real ones are here!!', 'welcome real chat o/', 'the crossover episode', 'hello actual humans'], 6000);
+        if (!twitchRetries) {
+          systemSay('🟣 Real Twitch chat connected (#' + twitchChannel + ') — say hi to the real ones, chat!');
+          queueBurst(['real ones are here!!', 'welcome real chat o/', 'the crossover episode', 'hello actual humans'], 6000);
+        }
+        twitchRetries = 0;
         continue;
       }
-      const m = line.match(/^(?:@([^ ]+) )?:([^!]+)![^ ]+ PRIVMSG #[^ ]+ :(.+)$/);
+      const m = parseTwitchLine(line);
       if (m) {
-        const tags = Object.fromEntries((m[1] || '').split(';').map((kv) => kv.split('=')));
-        const name = tags['display-name'] || m[2];
-        const color = tags.color || '#a970ff';
-        addMsg({ name, color, badge: '🟣', text: m[3], kind: 'real' });
-        remember('real chat', `${name}: ${m[3]}`);
-        noteTopics(m[3]);
-        S.recent.push({ name, text: m[3], at: Date.now() });
-        if (handleCommand(m[3], name)) { /* command answered */ }
-        else if (chance(0.55)) queueBurst([pick([`@${name} welcome!!`, `@${name} o/`, `@${name} real one spotted`, `@${name} hi hi, good timing`, `@${name} W take honestly`])], 7000);
-        for (const [re, lines] of KEYWORD_LINES) if (re.test(m[3])) { queueBurst([pick(lines)], 6000); break; }
+        addMsg({ name: m.name, color: m.color, badge: '🟣', text: m.text, kind: 'real' });
+        remember('real chat', `${m.name}: ${m.text}`);
+        noteTopics(m.text);
+        S.recent.push({ name: m.name, text: m.text, at: Date.now() });
+        if (handleCommand(m.text, m.name)) continue;
+        if (chance(0.55)) queueBurst([pick([`@${m.name} welcome!!`, `@${m.name} o/`, `@${m.name} real one spotted`, `@${m.name} hi hi, good timing`, `@${m.name} W take honestly`])], 7000);
+        for (const [re, lines] of KEYWORD_LINES) if (re.test(m.text)) { queueBurst([pick(lines)], 6000); break; }
       }
     }
   };
-  twitchWs.onclose = () => { if (twitchChannel) $('#twitchStatus').textContent = 'Twitch chat disconnected. Hit Connect to retry.'; };
-  twitchWs.onerror = () => { $('#twitchStatus').textContent = 'Could not reach Twitch chat. Check the channel name and your connection.'; };
+  ws.onclose = () => {
+    if (ws !== twitchWs) return; // closed on purpose, or already replaced
+    const wait = Math.min(60, 3 * 2 ** twitchRetries++);
+    $('#twitchStatus').textContent = `Twitch chat dropped. Reconnecting in ${wait}s…`;
+    twitchTimer = setTimeout(openTwitch, wait * 1000);
+  };
 }
 function disconnectTwitch() {
-  twitchChannel = '';
-  if (twitchWs) { try { twitchWs.close(); } catch {} twitchWs = null; }
+  clearTimeout(twitchTimer);
+  const ws = twitchWs;
+  twitchWs = null; twitchChannel = ''; twitchRetries = 0;
+  $('#twitchConnect').textContent = 'Connect real chat';
+  if (ws) { try { ws.close(); } catch {} }
 }
 $('#twitchConnect').addEventListener('click', () => {
-  if (twitchWs && twitchChannel) { disconnectTwitch(); $('#twitchStatus').textContent = 'Disconnected from Twitch chat.'; $('#twitchConnect').textContent = 'Connect real chat'; return; }
+  if (twitchChannel) { disconnectTwitch(); $('#twitchStatus').textContent = 'Disconnected from Twitch chat.'; return; }
   connectTwitch($('#twitchChannel').value);
-  $('#twitchConnect').textContent = 'Disconnect';
   saveSettings();
 });
 
 /* ---------------- controls wiring ---------------- */
+function showControls(tab) {
+  if (!$$('#ctlTabs button').some((b) => b.dataset.tab === tab)) tab = 'live';
+  $$('#ctlTabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  $$('.ctlCard').forEach((c) => { c.hidden = c.dataset.group !== tab; });
+  try { localStorage.setItem('streamsim-tab', tab); } catch {}
+}
+$$('#ctlTabs button').forEach((b) => b.addEventListener('click', () => showControls(b.dataset.tab)));
+showControls((() => { try { return localStorage.getItem('streamsim-tab'); } catch { return null; } })());
 const sliderToViewers = (v) => Math.round(Math.pow(10, (v / 100) * 5.3) - 1); // 0 .. ~200K
 const viewersToSlider = (n) => clamp(Math.log10(n + 1) / 5.3 * 100, 0, 100);
 function setTarget(n, fromSlider) {
@@ -1245,8 +1356,8 @@ function setTarget(n, fromSlider) {
   $('#viewerExact').value = S.target;
   if (!fromSlider) $('#viewerSlider').value = viewersToSlider(S.target);
 }
-$('#viewerSlider').addEventListener('input', (e) => setTarget(sliderToViewers(+e.target.value), true));
-$('#viewerSet').addEventListener('click', () => setTarget(+$('#viewerExact').value));
+$('#viewerSlider').addEventListener('input', (e) => { setTarget(sliderToViewers(+e.target.value), true); saveSettings(); });
+$('#viewerSet').addEventListener('click', () => { setTarget(+$('#viewerExact').value); saveSettings(); });
 $('#chatSpeed').addEventListener('input', (e) => {
   S.chatSpeed = +e.target.value;
   $('#chatSpeedLabel').textContent = S.chatSpeed < 25 ? 'slow & cozy' : S.chatSpeed < 55 ? 'normal' : S.chatSpeed < 80 ? 'busy' : 'unhinged';
@@ -1265,16 +1376,22 @@ $('#familyFriendly').addEventListener('change', (e) => { S.familyFriendly = e.ta
     saveSettings();
   });
 });
+/* Followers carry over between streams, so the channel page can show growth */
+const followerBase = (() => { try { return parseInt(localStorage.getItem('streamsim-followers'), 10) || 1200; } catch { return 1200; } })();
+const totalFollowers = () => followerBase + S.stats.follows;
+function saveFollowers() { if (restoring) return; try { localStorage.setItem('streamsim-followers', totalFollowers()); } catch {} }
+setInterval(saveFollowers, 30000);
+window.addEventListener('beforeunload', saveFollowers);
 function syncChannelRow() {
   $('#channelName').textContent = nm();
   $('#avatarInitial').textContent = (nm()[0] || 'S').toUpperCase();
-  $('#channelMeta').textContent = fmt(1200 + S.stats.follows) + ' followers';
+  $('#channelMeta').textContent = fmt(totalFollowers()) + ' followers';
 }
 function applyTheme(theme) {
   S.theme = theme;
   document.documentElement.dataset.theme = theme;
   $$('#themeRow .themeBtn').forEach((b) => b.classList.toggle('active', b.dataset.theme === theme));
-  const url = 'http://localhost:8787/overlay.html?theme=' + theme;
+  const url = location.origin + '/overlay.html?theme=' + theme;
   $('#overlayUrl').textContent = url;
   $('#overlayCopy').dataset.copy = url;
   broadcast({ type: 'theme', theme });
@@ -1362,6 +1479,8 @@ $('#clearChat').addEventListener('click', () => { chatEl.innerHTML = ''; broadca
 ['aiEnabled', 'aiEndpoint', 'aiModel', 'aiKey'].forEach((id) => $('#' + id).addEventListener('change', saveSettings));
 
 /* ---------------- settings persistence ---------------- */
+const TOGGLES = ['ocrEnabled', 'facecamEnabled', 'perfMode', 'coachEnabled'];
+TOGGLES.forEach((id) => $('#' + id).addEventListener('change', saveSettings));
 function saveSettings() {
   try {
     localStorage.setItem('streamsim', JSON.stringify({
@@ -1373,6 +1492,7 @@ function saveSettings() {
       chaos: S.chaos, emoteChips: $('#emoteChips').checked, pack: S.pack, language: S.language,
       tts: $('#ttsEnabled').checked, soundAlerts: $('#soundAlerts').checked,
       aiInterval: Math.round(aiIntervalMs / 1000),
+      toggles: Object.fromEntries(TOGGLES.map((id) => [id, $('#' + id).checked])),
     }));
   } catch {}
 }
@@ -1397,7 +1517,8 @@ function loadSettings() {
       $('#aiEnabled').checked = !!saved.ai.enabled;
       $('#aiPreset').value = saved.ai.preset || 'ollama';
       $('#aiEndpoint').value = saved.ai.endpoint || AI_PRESETS.ollama.endpoint;
-      $('#aiModel').value = saved.ai.model || AI_PRESETS.ollama.model;
+      // Google shut gemini-2.0-flash down in June 2026; move old saves to the new preset
+      $('#aiModel').value = saved.ai.model === 'gemini-2.0-flash' ? AI_PRESETS.gemini.model : saved.ai.model || AI_PRESETS.ollama.model;
       $('#aiKey').value = saved.ai.key || '';
       if (saved.ai.enabled) $('#aiStatus').textContent = '🧠 AI vision on — it wakes up when your stream is live.';
     }
@@ -1408,6 +1529,7 @@ function loadSettings() {
     if (saved.emoteChips != null) $('#emoteChips').checked = saved.emoteChips;
     if (saved.tts != null) $('#ttsEnabled').checked = saved.tts;
     if (saved.soundAlerts != null) $('#soundAlerts').checked = saved.soundAlerts;
+    for (const id of TOGGLES) if (saved.toggles && saved.toggles[id] != null) $('#' + id).checked = saved.toggles[id];
     if (saved.aiInterval) { $('#aiInterval').value = saved.aiInterval; $('#aiInterval').dispatchEvent(new Event('input')); }
     if (saved.pack) { S.pack = saved.pack; const ps = $('#packSelect'); if (ps) ps.value = saved.pack; }
     if (saved.language) { S.language = saved.language; const ls = $('#langSelect'); if (ls) ls.value = saved.language; }
@@ -1432,8 +1554,9 @@ botSay = function (bot, text) { _botSay(bot, chaosify(text)); };
 
 function emoteChipify(safeHtml) {
   if (!$('#emoteChips').checked) return safeHtml;
-  return safeHtml.replace(/\b(PogChamp|KEKW|LUL|monkaS|Pog|HYPERCLAP|PepeHands|catJAM|BASED|PogU|Sadge|Aware|peepoHappy|EZ|Clap|GG|W)\b/g,
-    '<span class="emoteChip">$1</span>');
+  const custom = [S.channelEmote, ...pluginEmotes()].filter((e) => /^\w{2,30}$/.test(e || ''));
+  const words = ['PogChamp', 'KEKW', 'LUL', 'monkaS', 'Pog', 'HYPERCLAP', 'PepeHands', 'catJAM', 'BASED', 'PogU', 'Sadge', 'Aware', 'peepoHappy', 'EZ', 'Clap', 'GG', 'W', ...custom];
+  return safeHtml.replace(new RegExp('\\b(' + words.join('|') + ')\\b', 'g'), '<span class="emoteChip">$1</span>');
 }
 
 let lastTtsAt = 0;
@@ -1541,21 +1664,27 @@ $$('[data-redeem]').forEach((btn) => btn.addEventListener('click', () => redeem(
 setInterval(() => { if (S.live && chance(0.06)) redeem(pick(['Hydrate! 💧', 'Stretch break! 🙆', 'Posture check 🪑'])); }, 45000);
 
 /* custom crowd import */
+try {
+  $('#customNames').value = JSON.parse(localStorage.getItem('streamsim-custom') || '[]')
+    .map((p) => [p.name, p.arch, p.dream].filter(Boolean).join('|')).join('\n');
+} catch {}
 $('#customNamesSave').addEventListener('click', () => {
   const lines = $('#customNames').value.split('\n').map((l) => l.trim()).filter(Boolean);
   const saved = [];
-  let added = 0;
+  let added = 0, skipped = 0;
   for (const line of lines) {
     const [name, arch, dream] = line.split('|').map((s) => (s || '').trim());
-    if (!/^[A-Za-z0-9_]{3,25}$/.test(name)) continue;
+    if (!/^[A-Za-z0-9_]{3,25}$/.test(name)) { skipped++; continue; }
     const preset = { name, arch: ARCHETYPES.includes(arch) ? arch : 'regular', dream: dream || undefined, custom: true, activity: 1.8, badge: '⭐' };
     saved.push(preset);
-    const before = bots.length;
-    makeBot(preset);
-    if (bots.length > before) added++;
+    if (!usedNames.has(name.toLowerCase())) { makeBot(preset); added++; }
   }
+  // The box is the whole list: a name you delete from it leaves the crowd
+  const keep = new Set(saved.map((p) => p.name.toLowerCase()));
+  for (const b of bots.filter((x) => x.custom && !keep.has(x.name.toLowerCase()))) { removeBot(b); usedNames.delete(b.name.toLowerCase()); }
   try { localStorage.setItem('streamsim-custom', JSON.stringify(saved)); } catch {}
-  $('#crowdStatus').textContent = added ? `Added ${added} to your crowd — they'll be here every stream.` : 'No new names added (check format: letters, numbers, underscores).';
+  $('#crowdStatus').textContent = `${saved.length} of your own in the crowd${added ? `, ${added} new` : ''}.` +
+    (skipped ? ` Skipped ${skipped}: names need 3–25 letters, numbers or underscores.` : '');
   if (added) queueBurst(['new faces in chat!!', 'welcome welcome', 'the crowd grows'], 5000);
 });
 $('#regularsClear').addEventListener('click', () => {
@@ -1575,22 +1704,23 @@ $('#chaos').addEventListener('input', (e) => {
 /* ---------------- Kick chat sync-in (read-only) ---------------- */
 let kickWs = null;
 $('#kickConnect').addEventListener('click', async () => {
-  if (kickWs) { kickWs.close(); kickWs = null; $('#kickStatus').textContent = 'Disconnected from Kick chat.'; $('#kickConnect').textContent = 'Connect Kick chat'; return; }
+  if (kickWs) { const ws = kickWs; kickWs = null; ws.close(); $('#kickStatus').textContent = 'Disconnected from Kick chat.'; $('#kickConnect').textContent = 'Connect Kick chat'; return; }
   const channel = $('#kickChannel').value.trim().toLowerCase();
   if (!channel) return;
   $('#kickStatus').textContent = 'Looking up ' + channel + '…';
   try {
-    const info = await (await fetch('/api/kick?channel=' + encodeURIComponent(channel))).json();
+    const info = await (await fetch('/api/kick?channel=' + encodeURIComponent(channel), { headers: ACCESS_TOKEN ? { 'X-StreamSim-Token': ACCESS_TOKEN } : {} })).json();
     if (!info.chatroomId) throw new Error(info.error || 'channel not found');
-    kickWs = new WebSocket('wss://ws-us2.pusher.com/app/eb1d5f283081a78b932c?protocol=7&client=js&version=8.4.0&flash=false');
-    kickWs.onopen = () => kickWs.send(JSON.stringify({ event: 'pusher:subscribe', data: { auth: '', channel: 'chatrooms.' + info.chatroomId + '.v2' } }));
-    kickWs.onmessage = (ev) => {
+    const ws = kickWs = new WebSocket('wss://ws-us2.pusher.com/app/eb1d5f283081a78b932c?protocol=7&client=js&version=8.4.0&flash=false');
+    $('#kickConnect').textContent = 'Disconnect';
+    ws.onopen = () => ws.send(JSON.stringify({ event: 'pusher:subscribe', data: { auth: '', channel: 'chatrooms.' + info.chatroomId + '.v2' } }));
+    ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data);
+        if (msg.event === 'pusher:ping') ws.send(JSON.stringify({ event: 'pusher:pong', data: {} }));
         if (msg.event === 'pusher_internal:subscription_succeeded') {
           $('#kickStatus').textContent = '🟢 Synced with kick.com/' + channel + ' — real chat shows here and in the overlay.';
           systemSay('🟢 Real Kick chat connected (#' + channel + ')');
-          $('#kickConnect').textContent = 'Disconnect';
         }
         if (msg.event === 'App\\Events\\ChatMessageEvent') {
           const d = JSON.parse(msg.data);
@@ -1602,7 +1732,11 @@ $('#kickConnect').addEventListener('click', async () => {
         }
       } catch {}
     };
-    kickWs.onerror = () => { $('#kickStatus').textContent = 'Could not reach Kick chat.'; };
+    ws.onclose = () => {
+      if (ws !== kickWs) return;
+      kickWs = null; $('#kickConnect').textContent = 'Connect Kick chat';
+      $('#kickStatus').textContent = 'Kick chat disconnected. Hit Connect to retry.';
+    };
     saveSettings();
   } catch (e) { $('#kickStatus').textContent = 'Kick lookup failed: ' + e.message; }
 });
@@ -1623,10 +1757,12 @@ $('#ytConnect').addEventListener('click', async () => {
     $('#ytConnect').textContent = 'Disconnect';
     saveSettings();
     let first = true;
+    ytPageToken = ''; // the old one belongs to another video
     const poll = async () => {
       try {
         const url = `https://www.googleapis.com/youtube/v3/liveChat/messages?liveChatId=${chatId}&part=snippet,authorDetails&key=${encodeURIComponent(key)}` + (ytPageToken ? '&pageToken=' + ytPageToken : '');
         const data = await (await fetch(url)).json();
+        if (data.error) throw new Error(data.error.message || 'YouTube API error');
         ytPageToken = data.nextPageToken || ytPageToken;
         if (!first) {
           for (const item of data.items || []) {
@@ -1652,7 +1788,7 @@ let controlSeq = null;
 setInterval(async () => {
   try {
     const data = await (await fetch('/api/overlay?since=' + (controlSeq ?? 0))).json();
-    if (controlSeq === null) { controlSeq = data.seq; return; }
+    if (controlSeq === null || data.seq < controlSeq) { controlSeq = data.seq; return; } // first look, or the server restarted
     for (const ev of data.events) {
       controlSeq = Math.max(controlSeq, ev.id);
       if (ev.type !== 'control') continue;
@@ -1671,7 +1807,6 @@ setInterval(async () => {
 /* ---------------- v1.4.2: flow, lore, tools ----------------
    Chat lulls/surges, channel lore, breathing viewers, starting-soon,
    recap, slow/sub-only, troll drill, coach, question queue, updates. */
-const APP_VERSION = '1.4.3';
 S.flow = { mode: 'normal', until: 0 };
 S.peakViewers = 0; S.milestonesHit = new Set();
 S.slowMode = false; S.subOnly = false;
@@ -1709,27 +1844,23 @@ function flowMultiplier() {
   return S.flow.mode === 'lull' ? 0.35 : S.flow.mode === 'surge' ? 1.9 : 1;
 }
 /* Bots have schedules: some are evening people, some night owls */
-function botAwakeWeight(bot) {
+function botAwakeWeight(bot, h) {
   if (bot.awakeHour == null) bot.awakeHour = randi(0, 23);
-  const h = new Date().getHours();
   const dist = Math.min(Math.abs(h - bot.awakeHour), 24 - Math.abs(h - bot.awakeHour));
   return dist <= 3 ? 1.5 : dist <= 6 ? 1 : 0.35;
 }
-const _pickBotBase = pickBot;
-pickBot = function () {
-  if (chance(0.04)) return makeBot();
-  let pool = bots;
-  if (S.subOnly) { const subs = bots.filter((b) => b.badge); if (subs.length > 8) pool = subs; }
-  let total = 0;
-  for (const b of pool) total += b.activity * botAwakeWeight(b);
-  let r = Math.random() * total;
-  for (const b of pool) { r -= b.activity * botAwakeWeight(b); if (r <= 0) return b; }
-  return pick(pool);
-};
 /* Thread replies, typo corrections, rare mod deletions */
 const _botSayBase = botSay;
+const TYPOS = { the: 'teh', receive: 'recieve', definitely: 'definately', separate: 'seperate', weird: 'wierd',
+  just: 'jsut', this: 'tihs', that: 'taht', because: 'becuase', really: 'realy', watching: 'wathcing', stream: 'steam' };
+function makeTypo(text) {
+  const hit = text.split(/\s+/).find((w) => Object.hasOwn(TYPOS, w));
+  return hit ? { text: text.replace(new RegExp('\\b' + hit + '\\b'), TYPOS[hit]), fix: hit } : null;
+}
 botSay = function (bot, text) {
-  _botSayBase(bot, text);
+  const typo = chance(0.05) ? makeTypo(text) : null; // slip, then correct it
+  _botSayBase(bot, typo ? typo.text : text);
+  if (typo) setTimeout(() => { if (!S.paused) _botSayBase(bot, '*' + typo.fix); }, rand(1500, 4000));
   if (S.paused) return;
   if (chance(0.10)) { // someone replies to them, like real chat threads
     const other = pickBot();
@@ -1738,12 +1869,6 @@ botSay = function (bot, text) {
       `@${bot.name} lol`, `@${bot.name} hard agree`, `@${bot.name} you get it`,
       `@${bot.name} nah because same`, `@${bot.name} W take`,
     ])], 9000);
-  }
-  if (chance(0.025)) { // typo + correction
-    const word = pick(['teh','recieve','definately','seperate','occured','wierd']);
-    const fixed = { teh: 'the', recieve: 'receive', definately: 'definitely', seperate: 'separate', occured: 'occurred', wierd: 'weird' }[word];
-    setTimeout(() => { if (!S.paused) _botSayBase(bot, '*' + fixed); }, rand(1500, 4000));
-    void word;
   }
   if (chance(0.006)) queueBurst(['<message deleted by a moderator>'], 3000);
 };
@@ -1801,15 +1926,15 @@ function markQuestionsAnswered() {
   if (S.questions.length) { S.questions = []; renderQuestionQueue(); }
 }
 /* Viewer milestones */
+const MILESTONES = [50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000];
 setInterval(() => {
   S.peakViewers = Math.max(S.peakViewers, Math.round(S.viewers));
-  for (const m of [50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000]) {
-    if (S.viewers >= m && !S.milestonesHit.has(m)) {
-      S.milestonesHit.add(m);
-      queueBurst([`${fmt(m)} viewers lets gooo`, `chat we hit ${fmt(m)}!!`, `${fmt(m)} people watching ${nm()} rn, deserved`], 5000);
-      showAlert(`🎉 ${fmt(m)} viewers!`, 'Chat is celebrating');
-    }
-  }
+  const passed = MILESTONES.filter((m) => S.viewers >= m && !S.milestonesHit.has(m));
+  if (!passed.length) return;
+  passed.forEach((m) => S.milestonesHit.add(m));
+  const top = fmt(Math.max(...passed)); // a raid can jump several at once: celebrate the biggest
+  queueBurst([`${top} viewers lets gooo`, `chat we hit ${top}!!`, `${top} people watching ${nm()} rn, deserved`], 5000);
+  showAlert(`🎉 ${top} viewers!`, 'Chat is celebrating');
 }, 4000);
 /* Slow / sub-only modes */
 function wireMode(btnId, key, label, complaints) {
@@ -1849,14 +1974,14 @@ if (ssBtn) ssBtn.addEventListener('click', () => {
 });
 /* End stream + recap */
 function buildRecap() {
-  const top = [...bots].sort((a, b) => b.msgs - a.msgs).slice(0, 5);
+  const top = [...bots].filter((b) => b.sessionMsgs > 0).sort((a, b) => b.sessionMsgs - a.sessionMsgs).slice(0, 5);
   const moments = memoryOf('event').map((m) => EVENT_LABELS[m.text] || m.text);
   return {
     title: S.title || 'Untitled stream',
     minutes: Math.max(1, Math.round((Date.now() - (S.liveSince || S.startedAt)) / 60000)),
     peak: S.peakViewers || Math.round(S.viewers),
     follows: S.stats.follows, subs: S.stats.subs, bits: S.stats.bits, msgs: S.stats.msgs,
-    topChatters: top.map((b) => `${b.name} (${b.msgs})`),
+    topChatters: top.map((b) => `${b.name} (${b.sessionMsgs})`),
     moments: [...new Set(moments)].slice(-6),
     lore: S.lore.slice(-4),
     topic: topTopic(),
@@ -1922,6 +2047,7 @@ setInterval(() => {
 function resolveTroll(banned) {
   if (!currentTroll) return;
   if (banned) {
+    removeBot(currentTroll); // the name stays reserved, so they can't come back
     systemSay(`${currentTroll.name} was banned by a moderator.`);
     queueBurst(['BAN HAMMER', 'mods doing mod things W', 'and stay out', 'chat is safe again'], 4000);
   } else {
@@ -1971,13 +2097,19 @@ function versionNewer(latest, current) {
   }
 })();
 /* Settings export / import */
+const BACKUP_KEYS = ['streamsim', 'streamsim-regulars', 'streamsim-custom', 'streamsim-lore', 'streamsim-avatar',
+  'streamsim-plugins', 'streamsim-emote', 'streamsim-history', 'streamsim-followers'];
+function withAiKey(json, key) {
+  try { const o = JSON.parse(json); if (o.ai) o.ai.key = key; return JSON.stringify(o); } catch { return json; }
+}
 const expBtn = $('#exportSettings');
 if (expBtn) expBtn.addEventListener('click', () => {
   saveSettings(); saveRegulars(); saveLore();
   const data = { app: 'StreamSim', version: APP_VERSION, exportedAt: new Date().toISOString(), store: {} };
-  for (const k of ['streamsim', 'streamsim-regulars', 'streamsim-custom', 'streamsim-lore', 'streamsim-avatar']) {
+  for (const k of BACKUP_KEYS) {
     try { data.store[k] = localStorage.getItem(k); } catch {}
   }
+  data.store.streamsim = withAiKey(data.store.streamsim, ''); // people share these files: never include the API key
   const a = document.createElement('a');
   a.download = 'streamsim-settings.json';
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
@@ -1990,7 +2122,9 @@ if (impBtn && impFile) {
     try {
       const data = JSON.parse(await impFile.files[0].text());
       if (data.app !== 'StreamSim' || !data.store) throw new Error('not a StreamSim export');
-      for (const [k, v] of Object.entries(data.store)) if (v != null) localStorage.setItem(k, v);
+      data.store.streamsim = withAiKey(data.store.streamsim, $('#aiKey').value); // keep the key already on this PC
+      restoring = true; // or the save-on-exit handlers would overwrite what we just imported
+      for (const k of BACKUP_KEYS) if (typeof data.store[k] === 'string') localStorage.setItem(k, data.store[k]);
       systemSay('Settings imported — reloading…');
       setTimeout(() => location.reload(), 800);
     } catch { systemSay('That file is not a StreamSim settings export.'); }
@@ -2105,7 +2239,9 @@ async function facecamTick() {
     }
   } catch {}
   if (present === null) {
-    // Fallback: camera energy — motion while a facecam source is likely
+    // No face detector in this browser: movement stands in for it, but only on a
+    // camera. On gameplay it made chat announce "streamer left??" in every menu.
+    if (S.source !== 'cam') return;
     present = S.scene.motion > 2;
     moved = S.scene.motion;
   }
@@ -2134,8 +2270,8 @@ function saveChannelHistory(recap) {
     const hist = JSON.parse(localStorage.getItem('streamsim-history') || '{"recaps":[],"followers":[]}');
     if (recap) hist.recaps.push({ at: Date.now(), ...recap });
     hist.recaps = hist.recaps.slice(-20);
-    const totalFollowers = 1200 + S.stats.follows;
-    hist.followers.push({ at: Date.now(), n: totalFollowers });
+    saveFollowers();
+    hist.followers.push({ at: Date.now(), n: totalFollowers() });
     hist.followers = hist.followers.slice(-60);
     localStorage.setItem('streamsim-history', JSON.stringify(hist));
   } catch {}
@@ -2170,6 +2306,11 @@ if (updBtn) updBtn.addEventListener('click', async () => {
     const res = await fetch('/api/self-update', { method: 'POST' });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'update failed');
+    if (data.upToDate) {
+      if (el) el.textContent = `✅ You're already on the latest version (${data.updatedTo}).`;
+      updBtn.disabled = false;
+      return;
+    }
     if (el) el.textContent = `✅ Updated to ${data.updatedTo}. Close this window, restart start.bat, and refresh — settings and regulars are untouched.`;
     systemSay(`Updated to ${data.updatedTo} — restart StreamSim to finish.`);
   } catch (e) {
@@ -2257,9 +2398,9 @@ function packLine() {
 /* Viewer personas by source */
 const SOURCE_STYLES = {
   regular: (t) => t,
-  raid: (t) => chance(0.5) ? t.toUpperCase() : t + ' RAID',
-  newcomer: (t) => chance(0.4) ? 'hi first time here, ' + t : t,
-  youtube: (t) => chance(0.5) ? t.charAt(0).toUpperCase() + t.slice(1) + '.' : t,
+  raid: (t) => Date.now() - (S.lastRaidAt || 0) > 120000 ? t : chance(0.5) ? t.toUpperCase() : t + ' RAID',
+  newcomer: (t, bot) => bot.sessionMsgs === 0 && chance(0.4) ? 'hi first time here, ' + t : t,
+  youtube: (t) => chance(0.5) ? t.charAt(0).toUpperCase() + t.slice(1) + (/[\p{L}\p{N}]$/u.test(t) ? '.' : '') : t,
   kick: (t) => chance(0.4) ? t + ' lol' : t,
   twitch: (t) => chance(0.35) ? t + ' ' + pick(EMOTES) : t,
 };
@@ -2272,13 +2413,22 @@ function botSource(bot) {
 }
 function styleBySource(bot, text) {
   const fn = SOURCE_STYLES[botSource(bot)] || SOURCE_STYLES.regular;
-  return fn(text);
+  return fn(text, bot);
 }
 /* Localization: chat lines + name flavor per language */
 const LANG_LINES = {
-  es: ['¡vamos chat!', 'qué buen stream', 'saludos desde México', 'esto está increíble', 'jajaja no puedo', 'buenas noches a todos', 'qué jugada', 'me encanta este canal'],
-  pt: ['bora chat!', 'que stream boa', 'salve do Brasil', 'isso foi incrível', 'kkkkk não acredito', 'boa noite pessoal', 'que jogada', 'amo esse canal'],
-  de: ['los gehts Chat!', 'was für ein Stream', 'Grüße aus Deutschland', 'das war unglaublich', 'ich kann nicht mehr', 'guten Abend alle', 'was für ein Spielzug', 'liebe diesen Kanal'],
+  es: ['¡vamos chat!', 'qué buen stream', 'saludos desde México', 'esto está increíble', 'jajaja no puedo', 'buenas noches a todos', 'qué jugada', 'me encanta este canal',
+    'hola a todos, recién llego', 'jajajaja buenísimo', 'eso estuvo cerca', 'no me lo creo', '¿cuánto tiempo llevas en directo?', 'clip por favor', 'saludos desde Argentina',
+    'el mejor chat de todos', 'qué nervios', 'tranquilo, tú puedes', 'otra vez, otra vez', 'me quedo un rato más', 'mañana trabajo pero da igual', '¿qué sigue ahora?',
+    'qué ambiente más bueno', 'eso merece un aplauso', 'uy uy uy', 'nooo por qué', 'ya casi, ya casi', 'primera vez aquí, me gusta', 'buena música', 'gracias por el directo'],
+  pt: ['bora chat!', 'que stream boa', 'salve do Brasil', 'isso foi incrível', 'kkkkk não acredito', 'boa noite pessoal', 'que jogada', 'amo esse canal',
+    'cheguei agora, o que perdi?', 'kkkkkkk muito bom', 'essa foi por pouco', 'não é possível', 'há quanto tempo tá ao vivo?', 'clipa isso aí', 'salve de Portugal',
+    'melhor chat que existe', 'que nervoso', 'calma, você consegue', 'de novo, de novo', 'vou ficar mais um pouco', 'amanhã eu trabalho mas tudo bem', 'e agora, o que vem?',
+    'que clima bom aqui', 'merece aplausos', 'eita eita eita', 'nãooo por quê', 'quase lá, quase lá', 'primeira vez aqui, curti', 'música boa demais', 'valeu pela live'],
+  de: ['los gehts Chat!', 'was für ein Stream', 'Grüße aus Deutschland', 'das war unglaublich', 'ich kann nicht mehr', 'guten Abend alle', 'was für ein Spielzug', 'liebe diesen Kanal',
+    'bin gerade erst da, was hab ich verpasst?', 'hahaha zu gut', 'das war knapp', 'das gibts doch nicht', 'wie lange bist du schon live?', 'bitte clippen', 'Grüße aus Österreich',
+    'bester Chat überhaupt', 'ich bin so nervös', 'ganz ruhig, du schaffst das', 'nochmal, nochmal', 'ich bleib noch ein bisschen', 'morgen arbeiten, aber egal', 'was kommt als nächstes?',
+    'richtig gute Stimmung hier', 'das verdient Applaus', 'oh oh oh', 'neeein warum', 'fast geschafft', 'zum ersten Mal hier, gefällt mir', 'gute Musik', 'danke für den Stream'],
 };
 const LANG_NAMES = {
   es: ['mateo','sofia','diego','carmen','lucia','hugo','valentina','santiago','isabela','alejandro'],
@@ -2315,9 +2465,20 @@ function installPlugin(p) {
     theme: p.theme && typeof p.theme === 'object' ? p.theme : null,
   });
   try { localStorage.setItem('streamsim-plugins', JSON.stringify(S.plugins)); } catch {}
-  if (p.theme && p.theme.accent) document.documentElement.style.setProperty('--accent', p.theme.accent);
+  applyPluginTheme();
   return null;
 }
+function removePlugin(name) {
+  S.plugins = S.plugins.filter((x) => x.name !== name);
+  try { localStorage.setItem('streamsim-plugins', JSON.stringify(S.plugins)); } catch {}
+  applyPluginTheme();
+}
+/* The most recently installed plugin with an accent wins; none = the theme's own */
+function applyPluginTheme() {
+  const accent = S.plugins.map((p) => p.theme && p.theme.accent).filter((c) => /^#[0-9a-f]{3,8}$/i.test(c || '')).pop();
+  document.documentElement.style.setProperty('--accent', accent || '');
+}
+applyPluginTheme();
 function pluginLine() {
   const withLines = S.plugins.filter((p) => p.lines.length);
   if (!withLines.length) return null;
@@ -2351,9 +2512,13 @@ if (pluginBtn && pluginFile) {
 function renderPluginList() {
   const el = $('#pluginList');
   if (!el) return;
-  el.textContent = S.plugins.length
-    ? 'Installed: ' + S.plugins.map((p) => `${p.name} v${p.version}`).join(' · ')
-    : 'No plugins installed. See plugins/example.json in the repo.';
+  if (!S.plugins.length) { el.textContent = 'No plugins installed. See plugins/example.json in the repo.'; return; }
+  el.innerHTML = S.plugins.map((p) => `<span class="pluginTag">${esc(p.name)} v${esc(p.version)} <button data-plugin="${esc(p.name)}" title="Remove this plugin" aria-label="Remove ${esc(p.name)}">✕</button></span>`).join(' ');
+  el.querySelectorAll('[data-plugin]').forEach((b) => b.addEventListener('click', () => {
+    removePlugin(b.dataset.plugin);
+    systemSay('Plugin removed: ' + b.dataset.plugin);
+    renderPluginList();
+  }));
 }
 renderPluginList();
 /* Mobile companion link + QR */
@@ -2363,12 +2528,16 @@ renderPluginList();
   try {
     const d = await (await fetch('/api/control-token')).json();
     if (d.webBind !== '0.0.0.0' || !d.lanIp) {
-      el.innerHTML = '📱 Mobile companion: restart with <code>STREAMSIM_WEB_BIND=0.0.0.0</code> to open chat controls on your phone over home Wi-Fi.';
+      el.innerHTML = '📱 Mobile companion: restart with <code>STREAMSIM_WEB_BIND=0.0.0.0</code> set to open chat controls on your phone over home Wi-Fi.';
       return;
     }
     const url = `http://${d.lanIp}:${d.webPort}/mobile.html?token=${d.token}`;
     el.innerHTML = `📱 Mobile companion: <a href="${url}" target="_blank" rel="noopener">${url}</a><br>` +
-      `<img alt="QR code for mobile companion" width="150" height="150" src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(url)}">`;
+      '<img id="mobileQr" alt="QR code for the mobile companion">';
+    // Drawn here, not by a QR web service: the link contains your control token
+    const qr = window.qrcode(0, 'M');
+    qr.addData(url); qr.make();
+    $('#mobileQr').src = qr.createDataURL(5, 20);
   } catch {
     el.textContent = '📱 Mobile companion unavailable.';
   }
@@ -2396,7 +2565,10 @@ try { applyAvatar(localStorage.getItem('streamsim-avatar')); } catch {}
 syncChannelRow();
 noteTopics(S.title + ' ' + (P().doing || ''));
 S.viewers = Math.round(S.target * 0.55);
-systemSay('StreamSim v1.4.3 — your simulated audience is filing in…');
+for (const m of MILESTONES) if (m <= Math.max(S.viewers, S.target * 0.9)) S.milestonesHit.add(m); // don't celebrate what you started with
+$('.ver').textContent = 'v' + APP_VERSION;
+if ($('#perfMode').checked) { S.perfMode = true; document.body.classList.add('perf'); }
+systemSay('StreamSim v' + APP_VERSION + ' — your simulated audience is filing in…');
 setTimeout(() => queueBurst([
   'first!!', 'hello hello', 'made it before it started, W', 'cozy stream incoming I can feel it',
   `hi ${nm()}!!`, 'chat is already elite today', 'I brought snacks', 'dream check: still chasing mine, how about everyone else',

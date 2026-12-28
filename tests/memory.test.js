@@ -1,7 +1,7 @@
 const fs = require('fs');
 function makeEl() {
   const el = {
-    children: [], style: {}, dataset: {}, hidden: false, value: '', textContent: '', innerHTML: '',
+    children: [], style: { setProperty() {} }, dataset: {}, hidden: false, value: '', textContent: '', innerHTML: '',
     classList: { toggle() {}, add() {}, remove() {} },
     addEventListener() {}, appendChild(c) { this.children.push(c); return c; },
     removeChild(c) { this.children = this.children.filter(x => x !== c); },
@@ -21,6 +21,7 @@ global.document = {
   createElement: () => makeEl(),
 };
 global.window = global;
+global.location = { origin: 'http://localhost:8787', search: '' };
 global.addEventListener = () => {};
 global.localStorage = { getItem: () => null, setItem() {} };
 global.navigator = { mediaDevices: {} };
@@ -100,7 +101,7 @@ src += `
 
   assert(versionNewer('v1.3.0','1.2.0') && !versionNewer('v1.2.0','1.2.0') && !versionNewer('v1.1.9','1.2.0'), 'update version compare works');
   const lore = coinLore('boss');
-  assert(lore && S.lore.some(l => loreLine().includes(l) || true) && S.lore.includes(lore), 'channel lore coined and stored: ' + lore);
+  assert(lore && S.lore.includes(lore), 'channel lore coined and stored: ' + lore);
   assert(flowMultiplier() > 0, 'chat flow multiplier active');
   const recap = buildRecap();
   assert(recap && typeof recap.peak === 'number' && Array.isArray(recap.topChatters), 'stream recap builds');
@@ -125,6 +126,28 @@ src += `
   assert(validatePlugin({}) !== null, 'plugin validation rejects nameless');
   const raidBot = makeBot(); raidBot.source = 'raid';
   assert(typeof styleBySource(raidBot, 'lets go') === 'string', 'source styling works');
+
+  // Regressions fixed in v1.5.0
+  bots.length = 0; for (let i = 0; i < 1500; i++) makeBot();
+  assert(bots.length <= MAX_BOTS, 'crowd size stays bounded on long streams: ' + bots.length);
+  const troll = makeBot(); currentTroll = troll; resolveTroll(true);
+  assert(!bots.includes(troll), 'banned troll actually leaves chat');
+  for (let i = 0; i < 300; i++) makeBot();
+  S.subOnly = true; assert(Array.from({ length: 300 }, () => pickBot()).every((b) => b.badge), 'sub-only means subs only'); S.subOnly = false;
+  const typo = makeTypo('this is because of the car');
+  assert(typo && typo.text !== 'this is because of the car' && !typo.text.split(' ').includes(typo.fix), 'typo corrections match a real typo');
+  const said = Array.from({ length: 60 }, () => lineKey(freshLine(pickBot())));
+  assert(new Set(said.filter(Boolean)).size > 55, 'chat rarely repeats itself: ' + new Set(said).size + '/60 unique');
+  const priv = ':bob!bob@bob.tmi.twitch.tv PRIVMSG #chan :i have 366 wins';
+  assert(parseTwitchLine('@color=#FF0000;display-name=Bob ' + priv).text === 'i have 366 wins', 'twitch message parsed');
+  assert(parseTwitchLine(priv).name === 'bob', 'twitch message without tags parsed');
+  assert(JSON.parse(withAiKey('{"ai":{"key":"sk-secret"}}', '')).ai.key === '', 'exports never contain the API key');
+  S.lastRaidAt = 0; assert(styleBySource(raidBot, 'nice') === 'nice', 'raiders calm down after the raid');
+  $('#emoteChips').checked = true;
+  installPlugin({ name: 'E', emotes: ['cozyW'] });
+  assert(Array.from({ length: 300 }, anyEmote).includes('cozyW') && emoteChipify('cozyW').includes('emoteChip'), 'plugin emotes are used');
+  removePlugin('E'); assert(!pluginEmotes().includes('cozyW'), 'plugins can be removed');
+  S.target = 0; S.viewers = 0;
   console.log('ALL TESTS PASSED');
   process.exit(0);
 })();`;

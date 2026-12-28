@@ -4,4 +4,8 @@ services:
     ports:
       - "127.0.0.1:8787:8787"   # web UI, localhost only
       - "127.0.0.1:1935:1935"   # OBS RTMP ingest, localhost only
+    environment:
+      # Safe only because both ports above are published to 127.0.0.1. Remove this
+      # line if you publish them to your network.
+      STREAMSIM_TRUST_NETWORK: "1"
     restart: unless-stopped

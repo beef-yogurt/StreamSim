@@ -1,7 +1,7 @@
 # StreamSim plugins
 
 A plugin is a single JSON file. Install it in the app under
-**Your data & updates → Install plugin (JSON)**.
+**Data & updates → Channel, plugins & phone → Install plugin (JSON)**.
 
 ```json
 {
@@ -16,7 +16,7 @@ A plugin is a single JSON file. Install it in the app under
 - `name` (required), `version` optional.
 - `lines`: up to 500 chat lines, mixed into the crowd.
 - `emotes`: names your crowd can spam.
-- `theme.accent`: accent color for the app.
+- `theme.accent`: accent color for the app, as a hex value like `#9147ff`.
 
 Share packs by opening a pull request adding your JSON to this folder.
 Ground rules from CONTRIBUTING.md apply: simulated-and-labeled, wholesome,

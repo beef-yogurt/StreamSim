@@ -1,6 +1,6 @@
 # StreamSim — your own audience
 
-![StreamSim banner](docs/banner.png?v=144)
+![StreamSim banner](docs/banner.png?v=150)
 
 **Stream OBS into it. A simulated crowd watches, remembers the last 5 minutes, and chats like it means it.**
 
@@ -11,19 +11,15 @@ questions, and remember what happened a few minutes ago. Practice streaming,
 test your overlay, rehearse a launch, or just enjoy the vibe — no account, no
 cloud, nothing posted anywhere.
 
-![StreamSim chat in action (illustration)](docs/demo.gif?v=144)
+![StreamSim chat in action (illustration)](docs/demo.gif?v=150)
 
-![StreamSim main window (illustration)](docs/screenshot.png?v=144)
+![StreamSim main window](docs/screenshot.png?v=150)
 
-![How StreamSim works](docs/how-it-works.png?v=144)
+![How StreamSim works](docs/how-it-works.png?v=150)
 
-![New in v1.3.0](docs/v130.png?v=144)
+![New in v1.5.0](docs/v150.png?v=150)
 
-![New in v1.4.0](docs/v140.png?v=144)
-
-![New in v1.4.1](docs/v141.png?v=144)
-
-![New in v1.4.2](docs/v142.png?v=144)
+Older versions are in the [changelog](CHANGELOG.md).
 
 > **Practice, not pretend.** StreamSim is for rehearsing, testing layouts, and
 > entertainment. The overlay carries an "AI SIMULATED CHAT" label — keep it
@@ -34,13 +30,13 @@ cloud, nothing posted anywhere.
 ## Download
 
 Grab the latest zip from the **[Releases page](../../releases)** — unzip,
-double-click `start.bat` (Windows) or `./start.sh` (macOS/Linux). First run
-downloads private copies of Node.js and ffmpeg if you don't have them. Your
-browser opens to http://localhost:8787 and chat is already filing in.
+double-click `start.bat` (Windows) or run `./start.sh` (macOS/Linux). On
+Windows the first run downloads private copies of Node.js and ffmpeg if you
+don't have them; on macOS/Linux it tells you what to install. Your browser opens to http://localhost:8787 and chat is already filing in.
 
 Docker works too: `docker compose up` (ports bound to localhost only).
 
-![Set up in 3 minutes](docs/setup.png?v=144)
+![Set up in 3 minutes](docs/setup.png?v=150)
 
 ## Feed it your stream
 
@@ -57,9 +53,16 @@ start the server with `STREAMSIM_TRANSCODE=1`).
 Other sources: **OBS Virtual Camera**, **screen/window share**, or the
 built-in **Demo scene** to test chat with zero setup.
 
+## The controls
+
+Everything sits under the video in four tabs: run the show, your crowd, look &
+connect, and data & updates.
+
+![StreamSim live controls](docs/controls.png?v=150)
+
 ## What the crowd does
 
-![Chat that actually watches](docs/memory.png?v=144)
+![Chat that actually watches](docs/memory.png?v=150)
 
 - **Watches for real** — motion, scene changes, dark/bright moments, scene
   color, volume, how long you've been quiet or talking, and **local OCR that
@@ -85,11 +88,11 @@ built-in **Demo scene** to test chat with zero setup.
 - **Scales** — viewer slider from 0 to ~200,000; chat speed and alerts scale
   with it. Chaos slider from wholesome to feral.
 
-![A crowd, not a chat generator](docs/crowd.png?v=144)
+![A crowd, not a chat generator](docs/crowd.png?v=150)
 
 ## Practice tools
 
-![Practice like it is real](docs/tools.png?v=144)
+![Practice like it is real](docs/tools.png?v=150)
 
 - **Starting-soon countdown** with the impatient waiting room and live surge.
 - **Troll drill** — a troll acts up so you can practice the ban hammer.
@@ -97,8 +100,8 @@ built-in **Demo scene** to test chat with zero setup.
 - **Question queue** — bots ask real questions and repeat them if ignored.
 - **Slow mode / sub-only mode** (chat complains about both), plus an
   **end-stream recap card** you can download and share.
-- **Sound-reactive crowd** — beat, burst, drop, and hush patterns in your
-  stream audio; **facecam reactions** when you laugh, leave, or lock in.
+- **Sound-reactive crowd** — beat, burst, drop, and hush patterns when you
+  share a screen or window with audio; **facecam reactions** when you laugh, leave, or lock in.
 - **Channel page** (`channel.html`) — follower graph, top regulars, channel
   emote, lore, and past-stream recaps saved like VODs.
 - **Emote economy + time-of-day crowd** — chat coins your channel emote and
@@ -106,10 +109,10 @@ built-in **Demo scene** to test chat with zero setup.
 - **One-click update** from GitHub Releases, **bundled offline OCR**,
   **performance mode** for weak PCs, and in-app **star/download stats**.
 - Settings/crowd
-  **export & import**, and a downloadable **OBS scene collection** with the
+  **export & import** (your API key is never in the file), and a downloadable **OBS scene collection** with the
   overlay pre-wired.
 
-![Modes, games and real chat](docs/modes.png?v=144)
+![Modes, games and real chat](docs/modes.png?v=150)
 
 ## Game packs, plugins & languages
 
@@ -135,7 +138,7 @@ Twitch, YouTube, Kick, and Midnight themes re-skin the whole page, chat, and
 overlay. Set your stream title above your name, upload a profile picture, and
 tell chat who you are and what your dream is — they'll root for you by name.
 
-![StreamSim themes](docs/themes.png?v=144)
+![StreamSim themes](docs/themes.png?v=150)
 
 ## OBS overlay & dock
 
@@ -145,11 +148,11 @@ Add a **Browser Source** in OBS:
 http://localhost:8787/overlay.html?theme=twitch
 ```
 
-Transparent background, simulated chat, alerts, pinned messages, viewer
-count, and the simulated-chat label. There's also a compact control dock for
+Transparent background, chat only, and a small simulated-chat label. Alerts,
+pins and the viewer count stay in the main window. There's also a compact control dock for
 OBS: `http://localhost:8787/dock.html` (View → Docks → Custom Browser Dock).
 
-![StreamSim overlay (illustration)](docs/overlay.png?v=144)
+![StreamSim overlay (illustration)](docs/overlay.png?v=150)
 
 ## Real chat, synced in
 
@@ -170,7 +173,13 @@ an OpenAI / Gemini / OpenRouter key. You control how often it looks.
 
 Environment variables: `STREAMSIM_WEB_PORT` (8787), `STREAMSIM_RTMP_PORT`
 (1935), `STREAMSIM_RTMP_BIND` (127.0.0.1 — set `0.0.0.0` only if OBS runs on
-another machine on your network), `STREAMSIM_TRANSCODE=1` for HEVC/AV1.
+another machine on your network), `STREAMSIM_TRANSCODE=1` for HEVC/AV1,
+`STREAMSIM_WEB_BIND` (127.0.0.1 — set `0.0.0.0` for the phone companion),
+`STREAMSIM_ALLOWED_HOSTS` (extra hostnames, comma-separated, if you open
+StreamSim by a custom name).
+
+The server only takes commands from this PC or from someone holding the token
+in the phone link, and it ignores requests coming from other websites.
 
 Settings, regulars, and your profile picture are stored only in your browser
 on this PC. API keys likewise — they're sent only to the endpoint you pick.
@@ -178,7 +187,7 @@ on this PC. API keys likewise — they're sent only to the endpoint you pick.
 ## Development
 
 Zero npm dependencies. `node server.js` runs everything; `node
-tests/memory.test.js` runs the logic tests. See
+tests/memory.test.js` and `node tests/server.test.js` run the tests. See
 [CONTRIBUTING.md](CONTRIBUTING.md) — including the ground rules that keep
 StreamSim simulated-and-labeled. Releases are automated: pushing a `v*` tag
 builds the zip and publishes it on the Releases page.

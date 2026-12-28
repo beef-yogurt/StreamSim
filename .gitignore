@@ -1,5 +1,8 @@
 # Downloaded runtimes (start.bat / start.sh fetch these)
 tools/
+# Self-update leftovers
+.update.zip
+.update-tmp/
 # Live stream segments + snapshots
 stream/*
 !stream/.gitkeep

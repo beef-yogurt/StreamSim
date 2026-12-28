@@ -54,6 +54,7 @@
   try { regulars = JSON.parse(localStorage.getItem('streamsim-regulars') || '[]'); } catch {}
   try { lore = JSON.parse(localStorage.getItem('streamsim-lore') || '[]'); } catch {}
   try { history = JSON.parse(localStorage.getItem('streamsim-history') || '{"recaps":[],"followers":[]}'); } catch {}
+  history.recaps = history.recaps || []; history.followers = history.followers || [];
   const profile = settings.profile || {};
   const name = profile.name || 'Streamer';
   document.getElementById('name').textContent = name;

@@ -44,12 +44,13 @@
 <script>
 'use strict';
 const token = new URLSearchParams(location.search).get('token') || '';
+let rejected = false; // keep the error on screen instead of polling over it
 const chatEl = document.getElementById('chat');
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function control(obj) {
   fetch('/api/overlay/event', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ type: 'control', token, ...obj }) })
-    .then((r) => { document.getElementById('status').textContent = r.ok ? 'Connected — controls live.' : 'Control rejected: open the token link from the StreamSim app.'; })
+    .then((r) => { rejected = !r.ok; document.getElementById('status').textContent = r.ok ? 'Connected — controls live.' : 'Control rejected: open the token link from the StreamSim app.'; })
     .catch(() => { document.getElementById('status').textContent = 'Cannot reach StreamSim. Same Wi-Fi? Server started with STREAMSIM_WEB_BIND=0.0.0.0?'; });
 }
 document.querySelectorAll('[data-action]').forEach((b) => b.addEventListener('click', () => control({ action: b.dataset.action })));
@@ -64,7 +65,8 @@ let since = 0, first = true;
 async function poll() {
   try {
     const data = await (await fetch('/api/overlay?since=' + since)).json();
-    document.getElementById('status').textContent = token ? 'Connected — controls live.' : 'Viewing only — open the token link from the app for controls.';
+    if (!rejected) document.getElementById('status').textContent = token ? 'Connected — controls live.' : 'Viewing only — open the token link from the app for controls.';
+    if (data.seq < since) since = 0; // the server restarted
     for (const ev of data.events) {
       since = Math.max(since, ev.id);
       if (first) continue;

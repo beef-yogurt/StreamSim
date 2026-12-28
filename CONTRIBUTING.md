@@ -21,12 +21,14 @@ Thanks for helping make the fake crowd feel more real.
   sources (RTMP/camera/screen/demo), mic listener, AI brain, platform sync.
 - `public/overlay.html` — transparent OBS Browser Source.
 - `public/dock.html` — compact OBS dock with chat + controls.
-- `tests/memory.test.js` — headless logic tests. Run before every PR:
-  `node tests/memory.test.js`
+- `public/vendor/` — bundled libraries, so the app works offline.
+- `tests/` — headless logic tests and HTTP tests of the real server. Run both
+  before every PR: `node tests/memory.test.js && node tests/server.test.js`
 
 ## Releases
 
-Bump the version (search for the old version string), commit, then tag:
+Bump the version in `server.js`, `public/app.js` and `desktop/package.json`
+(the tests fail if they disagree), add a `CHANGELOG.md` entry, commit, then tag:
 `git tag v1.2.0 && git push --tags`. The Release workflow runs the tests,
 builds `streamsim-vX.Y.Z.zip`, and publishes it on the Releases page.
 
