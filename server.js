@@ -1,4 +1,4 @@
-// StreamSim v1.6.0 — local fake-audience server. No npm dependencies.
+// StreamSim v1.6.1 — local fake-audience server. No npm dependencies.
 // - Serves the web UI on http://localhost:8787
 // - Listens for an OBS RTMP stream on rtmp://localhost:1935/live (stream key: stream)
 // - Turns it into low-latency HLS for the preview + a fresh snapshot every 2s
@@ -7,10 +7,12 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
+const { once } = require('events');
+const { promisify } = require('util');
 
-const VERSION = '1.6.0';
-const WEB_PORT = parseInt(process.env.STREAMSIM_WEB_PORT || '8787', 10);
+const VERSION = '1.6.1';
+let WEB_PORT = parseInt(process.env.STREAMSIM_WEB_PORT || '8787', 10);
 const RTMP_PORT = parseInt(process.env.STREAMSIM_RTMP_PORT || '1935', 10);
 // RTMP binds to localhost by default; set STREAMSIM_RTMP_BIND=0.0.0.0 to accept
 // streams from other machines on your network (anyone on it could then push video).
@@ -35,9 +37,12 @@ const STREAM_DIR = process.env.STREAMSIM_DATA_DIR
   ? path.join(process.env.STREAMSIM_DATA_DIR, 'stream') : path.join(ROOT, 'stream');
 fs.mkdirSync(STREAM_DIR, { recursive: true });
 
+// ffmpeg is kept per user, outside the app folder, so updates never lose it
+const TOOLS = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), '.streamsim'), 'StreamSim');
 function findFfmpeg() {
   const candidates = [
     process.env.FFMPEG_PATH,
+    path.join(TOOLS, 'ffmpeg.exe'),
     path.join(ROOT, 'tools', 'ffmpeg', 'bin', 'ffmpeg.exe'),
     path.join(ROOT, 'tools', 'ffmpeg.exe'),
     path.join(ROOT, 'tools', 'ffmpeg', 'bin', 'ffmpeg'),
@@ -48,7 +53,49 @@ function findFfmpeg() {
   }
   return 'ffmpeg';
 }
-const FFMPEG = findFfmpeg();
+let FFMPEG = findFfmpeg();
+/* Windows has no ffmpeg of its own. Fetch it in the background: only OBS needs
+   it, so camera, screen and the demo work meanwhile. */
+let fetching = false;
+async function fetchFfmpeg() {
+  if (fetching) return;
+  fetching = true;
+  const zip = path.join(TOOLS, 'ffmpeg.zip'), tmp = path.join(TOOLS, 'ffmpeg-tmp');
+  try {
+    console.log('[streamsim] Getting ffmpeg for OBS (one time, about 110 MB). Everything else works meanwhile.');
+    ingestState = 'installing'; lastError = 'Getting ready for OBS…';
+    fs.mkdirSync(TOOLS, { recursive: true });
+    const res = await fetch('https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip');
+    if (!res.ok) throw new Error('download answered ' + res.status);
+    const total = Number(res.headers.get('content-length')) || 0;
+    let got = 0;
+    const out = fs.createWriteStream(zip);
+    for await (const chunk of res.body) {
+      got += chunk.length;
+      if (total) lastError = `Getting ready for OBS… ${Math.floor(got / total * 100)}%`;
+      if (!out.write(chunk)) await once(out, 'drain');
+    }
+    out.end(); await once(out, 'finish');
+    fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp);
+    const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+    await promisify(execFile)(tar, ['-xf', zip, '-C', tmp], { windowsHide: true });
+    const exe = fs.readdirSync(tmp).map((d) => path.join(tmp, d, 'bin', 'ffmpeg.exe')).find((f) => fs.existsSync(f));
+    if (!exe) throw new Error('ffmpeg.exe was not in the download');
+    fs.renameSync(exe, path.join(TOOLS, 'ffmpeg.exe'));
+    FFMPEG = findFfmpeg();
+    console.log('[streamsim] Ready for OBS.');
+    ingestState = 'waiting'; lastError = '';
+    scheduleIngest(0);
+  } catch (e) {
+    ingestState = 'error';
+    lastError = `Could not get ffmpeg, which OBS needs (${e.cause ? e.cause.code || e.message : e.message}). Trying again in a minute. The other sources still work.`;
+    console.log('[streamsim] ' + lastError);
+    scheduleIngest(60000);
+  } finally {
+    fetching = false;
+    for (const f of [zip, tmp]) try { fs.rmSync(f, { recursive: true, force: true }); } catch {}
+  }
+}
 
 let overlaySeq = 0;
 const overlayEvents = [];
@@ -109,8 +156,10 @@ function startIngest() {
   });
   child.on('error', (e) => {
     missing = true;
+    ingest = null;
+    if (e.code === 'ENOENT' && process.platform === 'win32' && process.env.STREAMSIM_FETCH_FFMPEG !== '0') return fetchFfmpeg();
     ingestState = 'error';
-    lastError = 'ffmpeg not found (' + e.message + '). Install it (start.bat does this on Windows) to use OBS RTMP mode.';
+    lastError = 'ffmpeg not found. OBS needs it; the other sources work without it. Install ffmpeg, then restart StreamSim.';
     if (!ingestFailures++) console.log('[streamsim] ' + lastError);
     ingest = null;
     scheduleIngest(30000);
@@ -390,20 +439,43 @@ async function handle(req, res) {
   } catch { res.writeHead(404); res.end('not found'); }
 }
 
-server.on('error', (e) => {
+/* start.bat sets STREAMSIM_OPEN: open the browser once the page is really up */
+const OPEN = process.env.STREAMSIM_OPEN === '1';
+function openBrowser(port) {
+  if (!OPEN || process.platform !== 'win32') return;
+  spawn('cmd', ['/c', 'start', '', `http://localhost:${port}`], { windowsHide: true, stdio: 'ignore' }).on('error', () => {});
+}
+server.on('error', async (e) => {
+  if (e.code === 'EADDRINUSE' && OPEN) {
+    // Started twice? Show the one that's running. Something else there? Use the next port.
+    const running = await fetch(`http://127.0.0.1:${WEB_PORT}/api/status`, { signal: AbortSignal.timeout(2000) }).then((r) => r.json()).catch(() => null);
+    if (running && running.version === VERSION) {
+      console.log('[streamsim] StreamSim is already running. Opening it.');
+      openBrowser(WEB_PORT);
+      return setTimeout(() => process.exit(0), 1500);
+    }
+    if (WEB_PORT < 8800) {
+      console.log(`[streamsim] Port ${WEB_PORT} is busy${running ? ` with an older StreamSim (${running.version}); close its window` : ''}. Trying ${WEB_PORT + 1}.`);
+      WEB_PORT++;
+      return server.listen(WEB_PORT, WEB_BIND);
+    }
+  }
   console.error(e.code === 'EADDRINUSE'
     ? `[streamsim] Port ${WEB_PORT} is already in use. Is StreamSim already running? Close it, or set STREAMSIM_WEB_PORT to another number.`
     : '[streamsim] ' + e.message);
   process.exit(1);
 });
 
-server.listen(WEB_PORT, WEB_BIND, () => {
+server.on('listening', () => {
+  openBrowser(WEB_PORT);
   console.log(`[streamsim] v${VERSION} running`);
   console.log(`[streamsim] Open:  http://localhost:${WEB_PORT}`);
   if (WEB_BIND === '0.0.0.0' && lanIp()) console.log(`[streamsim] Mobile companion: http://${lanIp()}:${WEB_PORT}/mobile.html (token link in the app)`);
   console.log(`[streamsim] OBS:   Server rtmp://localhost:${RTMP_PORT}/live   Stream key: stream`);
   startIngest();
 });
+
+server.listen(WEB_PORT, WEB_BIND);
 
 function shutdown() { try { ingest && ingest.kill(); } catch {} process.exit(0); }
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, shutdown);

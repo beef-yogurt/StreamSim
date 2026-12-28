@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.6.1
+
+![New in v1.6.1](docs/v161.png)
+
+**Highlights**
+- **Starts right away on Windows**: It used to sit on a long download before anything opened. Now the page opens at once.
+- **OBS sets itself up**: The one part OBS needs arrives in the background, with progress shown. Camera, screen and the demo work meanwhile.
+- **Clear answers**: Running it from inside the zip, or twice, now tells you what to do or just works.
+
+**Fixed**
+- start.bat waited on a slow download of about 110 MB before opening anything.
+- OBS never worked when StreamSim was started from a game launcher, because ffmpeg was missing there.
+- Starting it from inside the zip failed without a useful message.
+- A folder name with a parenthesis, like "streamsim (1)", could stop start.bat.
+- Old Node.js versions made it crash. It now uses its own copy instead.
+- The mic button kept retrying in windows without speech recognition. It now says to use Chrome.
+
 ## v1.6.0
 
 ![New in v1.6.0](docs/v160.png)

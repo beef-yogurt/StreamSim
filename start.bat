@@ -2,54 +2,45 @@
 setlocal
 title StreamSim
 cd /d "%~dp0"
-
-echo ============================================
+echo.
 echo   StreamSim - your own audience
-echo ============================================
 echo.
 
-rem ---------- Node.js ----------
-set "NODE="
-where node >nul 2>nul && set "NODE=node"
-if not defined NODE if exist "tools\node\node.exe" set "NODE=tools\node\node.exe"
-if not defined NODE (
-  echo Node.js not found. Downloading a private copy ^(one time, ~30 MB^)...
-  powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-    "$ErrorActionPreference='Stop'; New-Item -ItemType Directory -Force tools | Out-Null; Invoke-WebRequest 'https://nodejs.org/dist/v22.14.0/node-v22.14.0-win-x64.zip' -OutFile 'tools\node.zip'; Expand-Archive 'tools\node.zip' -DestinationPath 'tools' -Force; Rename-Item 'tools\node-v22.14.0-win-x64' 'tools\node'; Remove-Item 'tools\node.zip'"
-  if exist "tools\node\node.exe" set "NODE=tools\node\node.exe"
-)
-if not defined NODE (
-  echo.
-  echo Could not get Node.js automatically. Install it from https://nodejs.org then run start.bat again.
-  pause
-  exit /b 1
-)
-echo Node: %NODE%
-
-rem ---------- ffmpeg (receives the OBS stream) ----------
-set "FFMPEG_PATH="
-where ffmpeg >nul 2>nul && set "FFMPEG_PATH=ffmpeg"
-if not defined FFMPEG_PATH if exist "tools\ffmpeg\bin\ffmpeg.exe" set "FFMPEG_PATH=%CD%\tools\ffmpeg\bin\ffmpeg.exe"
-if not defined FFMPEG_PATH (
-  echo ffmpeg not found. Downloading a private copy ^(one time, ~80 MB^)...
-  powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-    "$ErrorActionPreference='Stop'; New-Item -ItemType Directory -Force tools | Out-Null; Invoke-WebRequest 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' -OutFile 'tools\ffmpeg.zip'; Expand-Archive 'tools\ffmpeg.zip' -DestinationPath 'tools\ffmpeg-tmp' -Force; $d = Get-ChildItem 'tools\ffmpeg-tmp' -Directory | Select-Object -First 1; Move-Item $d.FullName 'tools\ffmpeg'; Remove-Item 'tools\ffmpeg-tmp' -Recurse; Remove-Item 'tools\ffmpeg.zip'"
-  if exist "tools\ffmpeg\bin\ffmpeg.exe" set "FFMPEG_PATH=%CD%\tools\ffmpeg\bin\ffmpeg.exe"
-)
-if not defined FFMPEG_PATH (
-  echo.
-  echo Warning: ffmpeg missing - OBS RTMP mode will not work, but Virtual Camera,
-  echo Screen share and Demo mode still will.
-) else (
-  echo ffmpeg: %FFMPEG_PATH%
-)
-
+if exist "server.js" goto unzipped
+echo   StreamSim is still inside the zip file.
+echo   Right-click the zip, choose Extract All, then run start.bat from the new folder.
 echo.
-echo Starting StreamSim... your browser will open in a few seconds.
-echo OBS settings:  Service = Custom,  Server = rtmp://localhost:1935/live,  Stream key = stream
-echo Keep this window open while you stream. Close it to stop StreamSim.
-echo.
-if not defined STREAMSIM_WEB_PORT set "STREAMSIM_WEB_PORT=8787"
-start "" /min powershell -NoProfile -Command "Start-Sleep 3; Start-Process 'http://localhost:%STREAMSIM_WEB_PORT%'"
-"%NODE%" server.js
 pause
+exit /b 1
+
+:unzipped
+rem Use the Node.js on this PC if it is new enough, or else a private copy
+set "NODE=node"
+node -e "process.exit(parseInt(process.versions.node)>=18?0:1)" >nul 2>nul && goto run
+set "NODE=tools\node\node.exe"
+if exist "%NODE%" goto run
+echo   First start: getting Node.js, about 30 MB...
+if not exist tools mkdir tools
+"%SystemRoot%\System32\curl.exe" -fL --retry 3 -o tools\node.zip https://nodejs.org/dist/v22.14.0/node-v22.14.0-win-x64.zip
+if errorlevel 1 goto nonode
+"%SystemRoot%\System32\tar.exe" -xf tools\node.zip -C tools
+if errorlevel 1 goto nonode
+move /y tools\node-v22.14.0-win-x64 tools\node >nul
+del tools\node.zip
+if exist "%NODE%" goto run
+
+:nonode
+echo.
+echo   Could not download Node.js. Check your internet connection and try again,
+echo   or install it from https://nodejs.org and run start.bat again.
+echo.
+pause
+exit /b 1
+
+:run
+echo   Your browser will open in a moment. Keep this window open while you stream.
+echo   Close it to stop StreamSim.
+echo.
+set "STREAMSIM_OPEN=1"
+rem One line on purpose: an update may replace this file while StreamSim runs
+"%NODE%" server.js & echo. & echo   StreamSim has stopped. & pause & exit /b

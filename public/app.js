@@ -1,4 +1,4 @@
-// StreamSim v1.6.0 — simulated audience that watches your stream and chats.
+// StreamSim v1.6.1 — simulated audience that watches your stream and chats.
 'use strict';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -32,7 +32,7 @@ function fmt(n) {
   return n.toLocaleString();
 }
 
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.6.1';
 /* Opened from another computer on your network? Add ?token=… (from the mobile
    link) so the server accepts this page. On this PC no token is needed. */
 const ACCESS_TOKEN = new URLSearchParams(location.search).get('token') || '';
@@ -818,6 +818,7 @@ async function pollRtmp() {
     rtmpLive = st.ingest === 'live';
     $('#rtmpStatus').textContent = rtmpLive
       ? '🟢 OBS is live. Chat is watching.'
+      : st.ingest === 'installing' ? st.lastError + ' You only wait for this once.'
       : st.ingest === 'error' ? '⚠ ' + (st.lastError || 'the OBS listener could not start')
       : 'Waiting for OBS…';
     if (st.rtmp && $('#rtmpUrl').textContent !== st.rtmp) { $('#rtmpUrl').textContent = st.rtmp; $('#rtmpCopy').dataset.copy = st.rtmp; }
@@ -1100,7 +1101,11 @@ $('#micBtn').addEventListener('click', () => {
   };
   recognition.onend = () => { if (micOn) { try { recognition.start(); } catch {} } };
   recognition.onerror = (e) => { $('#micStatus').textContent = 'Mic: ' + e.error + (e.error === 'not-allowed' ? ' — allow microphone access in Chrome.' : '');
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { micOn = false; setKey('#micBtn', 'Mic', false); } };
+    if (e.error === 'network') { // app windows and some browsers have no speech service
+      $('#micStatus').textContent = 'This window can\'t recognize speech. Open ' + location.origin + ' in Chrome to use the mic.';
+      setTimeout(() => { $('#micStatus').textContent = ''; }, 12000);
+    }
+    if (e.error === 'network' || e.error === 'not-allowed' || e.error === 'service-not-allowed') { micOn = false; setKey('#micBtn', 'Mic', false); } };
   micOn = true;
   try { recognition.start(); } catch {}
   setKey('#micBtn', 'Mic on', true);
