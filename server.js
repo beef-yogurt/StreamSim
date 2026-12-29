@@ -1,17 +1,17 @@
-// StreamSim v1.6.2 — local fake-audience server. No npm dependencies.
+// StreamSim v1.7.0 — local fake-audience server. No npm dependencies.
 // - Serves the web UI on http://localhost:8787
 // - Listens for an OBS RTMP stream on rtmp://localhost:1935/live (stream key: stream)
-// - Turns it into low-latency HLS for the preview + a fresh snapshot every 2s
+// - Turns it into low-latency HLS for the preview + a fresh snapshot per keyframe
 //   that the chat bots "watch"
-// - Proxies optional AI-vision requests so the browser has no CORS problems
+// - Proxies smart chat's AI requests so the browser has no CORS problems
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { spawn, execFile } = require('child_process');
+const { spawn, execFile, execFileSync } = require('child_process');
 const { once } = require('events');
 const { promisify } = require('util');
 
-const VERSION = '1.6.2';
+const VERSION = '1.7.0';
 let WEB_PORT = parseInt(process.env.STREAMSIM_WEB_PORT || '8787', 10);
 const RTMP_PORT = parseInt(process.env.STREAMSIM_RTMP_PORT || '1935', 10);
 // RTMP binds to localhost by default; set STREAMSIM_RTMP_BIND=0.0.0.0 to accept
@@ -125,12 +125,23 @@ function scheduleIngest(ms) {
   clearTimeout(ingestTimer);
   ingestTimer = setTimeout(startIngest, ms);
 }
+// ffmpeg 5.1 renamed the option that saves each frame as it comes
+const everyFrame = () => {
+  try {
+    const m = /version n?(\d+)\.(\d+)/.exec(execFileSync(FFMPEG, ['-version'], { windowsHide: true, timeout: 10000 }).toString());
+    if (m && +m[1] + +m[2] / 10 < 5.1) return ['-vsync', 'passthrough'];
+  } catch {}
+  return ['-fps_mode', 'passthrough'];
+};
 function startIngest() {
   cleanStreamDir();
   liveSince = null;
   ingestStartedAt = Date.now();
   const args = [
     '-hide_banner', '-loglevel', 'warning',
+    // Chat only needs a look now and then. Decoding just the keyframes instead of
+    // all 60 frames a second leaves the CPU to your game.
+    ...(TRANSCODE ? [] : ['-skip_frame', 'nokey', '-threads', '1']),
     '-listen', '1', '-timeout', '15000000',
     '-i', `rtmp://${RTMP_BIND}:${RTMP_PORT}/live/stream`,
     // Preview: copy OBS's H.264/AAC straight into 1-second HLS segments
@@ -142,8 +153,10 @@ function startIngest() {
     '-hls_flags', 'delete_segments+omit_endlist',
     '-hls_segment_filename', path.join(STREAM_DIR, 'seg%05d.ts'),
     path.join(STREAM_DIR, 'live.m3u8'),
-    // What the bots watch: one fresh frame every 2 seconds
-    '-map', '0:v:0', '-vf', 'fps=1/2,scale=640:-2', '-q:v', '6',
+    // What chat watches
+    '-map', '0:v:0',
+    ...(TRANSCODE ? ['-vf', 'fps=1/2,scale=1024:-2'] : ['-vf', 'scale=1024:-2', ...everyFrame()]),
+    '-q:v', '5',
     '-update', '1', '-f', 'image2', path.join(STREAM_DIR, 'latest.jpg'),
   ];
   const child = spawn(FFMPEG, args, { windowsHide: true });
@@ -183,11 +196,11 @@ function startIngest() {
   });
 }
 
-// "Live" = a fresh snapshot landed in the last 6 seconds.
+// "Live" = a fresh snapshot landed lately. OBS can leave 8 seconds between keyframes.
 setInterval(() => {
   try {
     const st = fs.statSync(path.join(STREAM_DIR, 'latest.jpg'), { throwIfNoEntry: false }) || { mtimeMs: 0 };
-    const fresh = ingest && st.mtimeMs > ingestStartedAt && Date.now() - st.mtimeMs < 6000;
+    const fresh = ingest && st.mtimeMs > ingestStartedAt && Date.now() - st.mtimeMs < 12000;
     if (ingest && ingestState === 'error' && Date.now() - ingestStartedAt > 3000) {
       ingestState = 'waiting'; lastError = ''; ingestFailures = 0; // listener is healthy again
     }
@@ -412,7 +425,7 @@ async function handle(req, res) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 60000);
     try {
-      const { endpoint, apiKey, model, messages, maxTokens } = JSON.parse(raw);
+      const { endpoint, apiKey, model, messages, maxTokens, reasoningEffort } = JSON.parse(raw);
       let target = String(endpoint || '').trim().replace(/\/+$/, '');
       if (!/^https?:\/\//.test(target)) throw new Error('endpoint must start with http:// or https://');
       if (!target.endsWith('/chat/completions')) target += '/chat/completions';
@@ -423,7 +436,7 @@ async function handle(req, res) {
           'Content-Type': 'application/json',
           ...(apiKey ? { Authorization: 'Bearer ' + apiKey } : {}),
         },
-        body: JSON.stringify({ model, messages, max_tokens: maxTokens || 500, temperature: 0.9 }),
+        body: JSON.stringify({ model, messages, max_tokens: maxTokens || 500, temperature: 1, ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}) }),
       });
       const text = await upstream.text();
       res.writeHead(upstream.status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });

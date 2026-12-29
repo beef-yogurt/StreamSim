@@ -1,4 +1,4 @@
-// StreamSim v1.6.2 — simulated audience that watches your stream and chats.
+// StreamSim v1.7.0 — simulated audience that watches your stream and chats.
 'use strict';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -32,7 +32,7 @@ function fmt(n) {
   return n.toLocaleString();
 }
 
-const APP_VERSION = '1.6.2';
+const APP_VERSION = '1.7.0';
 /* Opened from another computer on your network? Add ?token=… (from the mobile
    link) so the server accepts this page. On this PC no token is needed. */
 const ACCESS_TOKEN = new URLSearchParams(location.search).get('token') || '';
@@ -55,9 +55,8 @@ const S = {
   familyFriendly: true, chatSpeed: 45,
 };
 
-/* ---------------- 5-minute memory ----------------
-   Everything chat can call back to: events, your words, questions,
-   topics, streaks. Items expire after 5 minutes. */
+/* ---------------- short memory for the built-in chat ----------------
+   What its lines can call back to: events, your words, questions, topics. */
 const MEMORY_MS = 5 * 60 * 1000;
 S.memory = [];   // {at, kind, text}
 S.topics = {};   // topic -> {count, lastAt, quote}
@@ -389,6 +388,7 @@ function addMsg({ name, color, badge = '', text, kind = '' }) {
   if (chatFollow) chatEl.scrollTop = chatEl.scrollHeight;
   else { chatMissed++; updateChatResume(); }
   if (kind === 'alertMsg') remember('alert', `${name} ${text}`);
+  if (kind === 'streamer' || kind === 'real' || kind === 'alertMsg') smartLog(name, text, kind);
   S.stats.msgs++; S.msgTimes.push(Date.now());
   chatLog.push(`[${new Date().toLocaleTimeString()}] ${name}: ${text}`);
   if (chatLog.length > 5000) chatLog.shift();
@@ -434,7 +434,7 @@ function isQuestion(text) {
     /^(chat|hey chat|what|why|how|who|when|where|which|should|can|could|do|does|did|is|are|will|would|anyone|anybody)\b/i.test(text.trim()) ||
     /\bchat\b.*\b(think|want|say|agree)\b/i.test(text);
 }
-/* Lines that prove chat remembers the last 5 minutes */
+/* Lines that call back to something recent */
 function contextLine(bot) {
   pruneMemory();
   const events = memoryOf('event').filter((m) => EVENT_LABELS[m.text]);
@@ -596,8 +596,8 @@ function generateLine(bot) {
   if (S.chant && Date.now() < S.chant.until && chance(0.75)) {
     return S.chant.text + (chance(0.5) ? ' ' + pick(EMOTES) : '') + (chance(0.3) ? ' ' + S.chant.text : '');
   }
-  // Anchor-first: most lines tie to the screen, your words, or the last
-  // 5 minutes. Generic filler only fills the gaps.
+  // Anchor-first: most lines tie to the screen, your words, or something
+  // recent. Generic filler only fills the gaps.
   if (chance(0.07)) { const ll = loreLine(); if (ll) return ll; }
   if (chance(0.16)) { const pl = packLine(); if (pl) return pl; }
   if (chance(0.6)) { const ll2 = localizedLine(); if (ll2) return ll2; }
@@ -646,13 +646,23 @@ const EVENT_LABELS = {
 function pushEvent(type, count) {
   remember('event', type);
   if (type === 'raid') S.lastRaidAt = Date.now();
+  S.scene.lastEventAt = Date.now();
+  S.hype = clamp(S.hype + (type === 'quiet' || type === 'calm' ? -0.2 : 0.55), 0, 3);
+  if (smartLive()) { // the AI writes the reactions; only the instant shouts come from here
+    smartNote(type, type === 'greeting');
+    if (type !== 'raid') {
+      if (['bigplay', 'fail', 'funny', 'win'].includes(type) && Date.now() - AI.shoutAt > 8000) {
+        AI.shoutAt = Date.now();
+        queueBurst(Array.from({ length: randi(1, 3) }, () => pick(type === 'fail' ? ['F', 'oof', 'nooo', 'Sadge', '💀'] : type === 'funny' ? ['KEKW', 'LUL', '😂', 'lmao'] : ['W', 'POG', 'yooo', 'LETS GO'])), 2500);
+      }
+      return;
+    }
+  }
   const lines = EVENT_LINES[type] || EVENT_LINES.action;
   const n = count || clamp(Math.round(Math.log10(S.viewers + 10) * rand(2.5, 5)), 3, 22);
   const out = [];
   for (let i = 0; i < n; i++) out.push(chance(0.25) ? emoteSpam() : pick(lines));
   queueBurst(out, type === 'raid' ? 9000 : 5500);
-  S.hype = clamp(S.hype + (type === 'quiet' || type === 'calm' ? -0.2 : 0.55), 0, 3);
-  S.scene.lastEventAt = Date.now();
 }
 
 /* ---------------- scheduler ---------------- */
@@ -672,9 +682,11 @@ setInterval(() => {
     }
   }
   if (S.paused || S.viewers < 1) return; // an empty room is quiet
+  if (smartLive()) { msgAccumulator = 0; return; } // the AI is writing chat
   const speedFactor = 0.15 + (S.chatSpeed / 100) * 2.6;
   let rate = (0.06 + Math.pow(Math.log10(S.viewers + 1), 2) * 0.42) * speedFactor * (1 + S.hype * 0.9);
   rate = clamp(rate * flowMultiplier() * (S.slowMode ? 0.35 : 1), 0.02, 13);
+  if (smartReady()) rate = smartRate() / 60;
   msgAccumulator += rate * dt;
   while (msgAccumulator >= 1) {
     msgAccumulator -= 1;
@@ -743,6 +755,7 @@ setInterval(() => {
 
 // viewer graph
 setInterval(() => {
+  if (document.hidden) return;
   S.viewerHistory.push(S.viewers);
   if (S.viewerHistory.length > 90) S.viewerHistory.shift();
   const c = $('#viewerGraph'), ctx = c.getContext('2d');
@@ -780,9 +793,11 @@ $('#closePicker').addEventListener('click', () => showPicker(false));
 showPicker(true);
 function setLive(on, label) {
   // A short drop is the same stream; a longer gap starts a new one
-  if (on && !S.live && (!S.liveSince || Date.now() - S.offlineAt > 120000)) S.liveSince = Date.now();
+  const fresh = on && !S.live && (!S.liveSince || Date.now() - S.offlineAt > 120000);
+  if (fresh) S.liveSince = Date.now();
   if (!on && S.live) S.offlineAt = Date.now();
   S.live = on;
+  if (fresh || !on) smartReset(true);
   const badge = $('#liveBadge');
   badge.textContent = on ? '● LIVE' : 'OFFLINE';
   badge.classList.toggle('off', !on);
@@ -812,6 +827,13 @@ function playHls() {
     video.src = url; video.play().catch(() => {});
   }
 }
+/* Nobody sees the preview while a game covers this window, so don't spend anything on it.
+   Chat watches the server's snapshots, not this. */
+document.addEventListener('visibilitychange', () => {
+  if (!hls) return;
+  if (document.hidden) { video.pause(); hls.stopLoad(); }
+  else { hls.startLoad(-1); if (hls.liveSyncPosition) video.currentTime = hls.liveSyncPosition; video.play().catch(() => {}); }
+});
 async function pollRtmp() {
   try {
     const st = await (await fetch('/api/status')).json();
@@ -861,7 +883,10 @@ $('#camSelect').addEventListener('change', (e) => startCamera(e.target.value));
 
 $('#screenStart').addEventListener('click', async () => {
   try {
-    const shared = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+    const shared = await navigator.mediaDevices.getDisplayMedia({
+      video: { width: { max: 1280 }, height: { max: 1280 }, frameRate: { max: 15 } }, // plenty for chat, light on a game
+      audio: true,
+    });
     stopStream(); // only once something new is picked, so cancelling keeps the current source
     currentStream = shared;
     video.srcObject = currentStream;
@@ -986,6 +1011,8 @@ setInterval(() => {
     const img = new Image();
     img.onload = () => analyzeFrame(img, img.width, img.height);
     img.src = '/api/snapshot?t=' + Date.now();
+  } else if (document.hidden && currentStream && window.ImageCapture) { // a covered tab stops refreshing its video
+    new ImageCapture(currentStream.getVideoTracks()[0]).grabFrame().then((f) => { analyzeFrame(f, f.width, f.height); f.close(); }).catch(() => {});
   } else if (video.readyState >= 2 && video.videoWidth) analyzeFrame(video, video.videoWidth, video.videoHeight);
 }, 1500);
 
@@ -1025,7 +1052,7 @@ async function ensureOcr() {
 const ocrCanvas = document.createElement('canvas');
 async function ocrTick() {
   const toggle = $('#ocrEnabled');
-  if (!toggle || !toggle.checked || !S.live || ocrBusy) return;
+  if (!toggle || !toggle.checked || !S.live || ocrBusy || smartLive()) return; // the AI reads the screen by itself
   let source = null, w = 0, h = 0;
   if (demoRunning) { source = $('#demoCanvas'); w = 960; h = 540; }
   else if (video.readyState >= 2 && video.videoWidth) { source = video; w = video.videoWidth; h = video.videoHeight; }
@@ -1060,7 +1087,7 @@ async function ocrTick() {
   } catch {}
   ocrBusy = false;
 }
-setInterval(ocrTick, 7000);
+setInterval(ocrTick, 15000); // reading a picture keeps a CPU core busy for a moment
 
 /* audio loudness (screen-share audio) */
 let audioCtx = null, analyser = null;
@@ -1120,6 +1147,7 @@ function onStreamerSpeech(text) {
   noteTopics(text);
   const wasQuiet = Date.now() - S.lastTalkAt > 45000;
   S.lastTalkAt = Date.now(); S.silenceWarned = false;
+  if (smartHeard(text)) { S.hype = clamp(S.hype + 0.2, 0, 3); return; }
   if (wasQuiet && S.live) pushEvent('talking', 4);
   for (const [re, lines] of KEYWORD_LINES) {
     if (re.test(text)) { queueBurst([pick(lines), pick(lines), chance(0.5) ? emoteSpam() : pick(lines)], 5000); break; }
@@ -1238,6 +1266,7 @@ function streamerSay() {
     showPin('Pinned by ' + nm(), text, 60000);
     broadcast({ type: 'pin', name: nm(), text });
   }
+  if (smartHeard(text)) return;
   if (isQuestion(text) || /\bor\b/i.test(text)) answerQuestion(text);
   else {
     for (const [re, lines] of KEYWORD_LINES) if (re.test(text)) { queueBurst([pick(lines), pick(lines)], 4000); return; }
@@ -1247,9 +1276,9 @@ function streamerSay() {
 $('#streamerSend').addEventListener('click', streamerSay);
 $('#streamerInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') streamerSay(); });
 
-/* ---------------- optional AI brain (vision) ---------------- */
+/* ---------------- AI services for smart chat (smart.js) ---------------- */
 const AI_PRESETS = {
-  ollama: { endpoint: 'http://localhost:11434/v1', model: 'moondream' },
+  ollama: { endpoint: 'http://localhost:11434/v1', model: 'gemma3:4b' },
   lmstudio: { endpoint: 'http://localhost:1234/v1', model: 'local-model' },
   gemini: { endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-3.5-flash-lite' },
   openai: { endpoint: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
@@ -1258,63 +1287,12 @@ const AI_PRESETS = {
 };
 $('#aiPreset').addEventListener('change', (e) => {
   const p = AI_PRESETS[e.target.value];
-  if (p.endpoint) $('#aiEndpoint').value = p.endpoint;
-  if (p.model) $('#aiModel').value = p.model;
+  $('#aiEndpoint').value = p.endpoint;
+  $('#aiModel').value = p.model;
+  $('#aiKey').value = ''; // a key belongs to one service: never send it to another
   saveSettings();
 });
-function captureFrameDataUrl() {
-  const c = document.createElement('canvas'); c.width = 640; c.height = 360;
-  const ctx = c.getContext('2d');
-  if (demoRunning) ctx.drawImage($('#demoCanvas'), 0, 0, 640, 360);
-  else if (video.readyState >= 2 && video.videoWidth) ctx.drawImage(video, 0, 0, 640, 360);
-  else return null;
-  return c.toDataURL('image/jpeg', 0.72);
-}
-let aiBusy = false, aiFailures = 0;
-async function aiTick() {
-  if (!$('#aiEnabled').checked || aiBusy || !S.live) return;
-  // RTMP: grab the server's fresh snapshot instead of the laggy preview
-  let img = null;
-  if (S.source === 'rtmp' && rtmpLive) {
-    try {
-      const blob = await (await fetch('/api/snapshot?t=' + Date.now())).blob();
-      img = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
-    } catch {}
-  } else img = captureFrameDataUrl();
-  if (!img) return;
-  aiBusy = true;
-  const prompt = `You are the eyes of a simulated livestream chat watching ${nm()}'s stream titled "${S.title || "untitled stream"}".
-${P().doing ? `Streamer is: ${P().doing}. ` : ''}${P().dream ? `Streamer's dream: ${P().dream}. ` : ''}
-What happened in the last 5 minutes (chat remembers all of this):
-${memorySummary() || '(stream just started)'}
-${topTopic() ? `Main topic lately: ${topTopic()}.` : ''}
-Look at this frame. Reply with ONLY JSON: {"scene":"short phrase for what is on screen, max 8 words","mood":"one word","lines":["8 short chat messages from different viewers. Mix: react to this exact frame, call back to something from the last 5 minutes above, answer any recent question the streamer asked, talk about the streamer, or share a hope/dream/want. Casual Twitch chat style, varied, some with emotes like PogChamp KEKW <3. No usernames in the text."]}`;
-  try {
-    const resp = await postJson('/api/ai', {
-      endpoint: $('#aiEndpoint').value.trim(), apiKey: $('#aiKey').value.trim(),
-      model: $('#aiModel').value.trim(), maxTokens: 450,
-      messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: img } }] }],
-    });
-    const data = await resp.json();
-    if (!resp.ok) throw new Error(data.error?.message || data.error || ('HTTP ' + resp.status));
-    const text = data.choices?.[0]?.message?.content || '';
-    if (!text.includes('{')) throw new Error('the model did not answer with JSON');
-    const json = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
-    if (json.scene && json.scene !== S.scene.aiDesc) remember('saw', json.scene);
-    if (json.scene) { S.scene.aiDesc = json.scene; S.scene.aiMood = json.mood || ''; noteTopics(json.scene); }
-    $('#aiScene').textContent = '👁 AI sees: ' + (json.scene || '—') + (json.mood ? ` · mood: ${json.mood}` : '');
-    $('#aiStatus').textContent = '🧠 AI vision on — bots are reacting to the actual frame.';
-    aiFailures = 0;
-    if (Array.isArray(json.lines)) queueBurst(json.lines.filter((l) => typeof l === 'string' && l.length < 220).slice(0, 8), 16000);
-  } catch (e) {
-    aiFailures++;
-    $('#aiStatus').textContent = '🧠 AI vision error: ' + e.message + ' — bots keep running on motion/light/sound. ' +
-      ($('#aiPreset').value === 'ollama' ? 'Is Ollama running with a vision model pulled (ollama pull moondream)?' : 'Check endpoint, model, and key.');
-    if (aiFailures >= 3) { $('#aiEnabled').checked = false; $('#aiStatus').textContent += ' Turned AI off after 3 failures — re-enable when fixed.'; saveSettings(); }
-  } finally { aiBusy = false; }
-}
-let aiIntervalMs = 22000, lastAiAt = 0;
-setInterval(() => { if (Date.now() - lastAiAt >= aiIntervalMs) { lastAiAt = Date.now(); aiTick(); } }, 2000);
+let aiIntervalMs = 20000; // your own AI service: how often it looks
 $('#aiInterval').addEventListener('input', (e) => {
   aiIntervalMs = +e.target.value * 1000;
   $('#aiIntervalLabel').textContent = e.target.value + 's';
@@ -1370,6 +1348,7 @@ function openTwitch() {
         noteTopics(m.text);
         S.recent.push({ name: m.name, text: m.text, at: Date.now() });
         if (handleCommand(m.text, m.name)) continue;
+        if (smartLive()) { smartWant(m.name + ', a real person, just wrote in chat'); continue; }
         if (chance(0.55)) queueBurst([pick([`@${m.name} welcome!!`, `@${m.name} o/`, `@${m.name} real one spotted`, `@${m.name} hi hi, good timing`, `@${m.name} W take honestly`])], 7000);
         for (const [re, lines] of KEYWORD_LINES) if (re.test(m.text)) { queueBurst([pick(lines)], 6000); break; }
       }
@@ -1397,7 +1376,7 @@ $('#twitchConnect').addEventListener('click', () => {
 
 /* ---------------- controls wiring ---------------- */
 function showControls(tab) {
-  if (!$$('#ctlTabs button').some((b) => b.dataset.tab === tab)) tab = 'audience';
+  if (!$$('#ctlTabs button').some((b) => b.dataset.tab === tab)) tab = 'smart';
   $$('#ctlTabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   $$('.ctlCard').forEach((c) => { c.hidden = c.dataset.group !== tab; });
   $('.controls').scrollTop = 0;
@@ -1542,7 +1521,9 @@ $('#chantBtn').addEventListener('click', () => {
   S.chant = { text, until: Date.now() + 25000 };
   queueBurst(Array.from({ length: 10 }, () => text + ' ' + pick(EMOTES)), 6000);
 });
-$$('[data-moment]').forEach((b) => b.addEventListener('click', () => pushEvent(b.dataset.moment)));
+/* A button you pressed is news chat should jump on */
+function pressMoment(type) { pushEvent(type); if (smartLive()) smartNote(type, true); }
+$$('[data-moment]').forEach((b) => b.addEventListener('click', () => pressMoment(b.dataset.moment)));
 $$('.copyBtn').forEach((b) => b.addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied ✓'; }
   catch { b.textContent = 'Copy failed'; }
@@ -1595,12 +1576,12 @@ function loadSettings() {
     $('#familyFriendly').checked = S.familyFriendly;
     if (saved.ai) {
       $('#aiEnabled').checked = !!saved.ai.enabled;
-      $('#aiPreset').value = saved.ai.preset || 'ollama';
-      $('#aiEndpoint').value = saved.ai.endpoint || AI_PRESETS.ollama.endpoint;
-      // Google shut gemini-2.0-flash down in June 2026; move old saves to the new preset
-      $('#aiModel').value = saved.ai.model === 'gemini-2.0-flash' ? AI_PRESETS.gemini.model : saved.ai.model || AI_PRESETS.ollama.model;
       $('#aiKey').value = saved.ai.key || '';
-      if (saved.ai.enabled) $('#aiStatus').textContent = '🧠 AI vision on — it wakes up when your stream is live.';
+      // Before v1.7.0 an unused Ollama setup was the default; Google's free AI is now
+      if (saved.ai.preset && (saved.ai.preset !== 'ollama' || saved.ai.enabled)) $('#aiPreset').value = saved.ai.preset;
+      const own = AI_PRESETS[$('#aiPreset').value], google = own === AI_PRESETS.gemini;
+      $('#aiEndpoint').value = (!google && saved.ai.endpoint) || own.endpoint;
+      $('#aiModel').value = (!google && saved.ai.model) || own.model;
     }
     if (saved.twitchChannel) $('#twitchChannel').value = saved.twitchChannel;
     if (saved.kickChannel) $('#kickChannel').value = saved.kickChannel;
@@ -1840,7 +1821,8 @@ async function openKick() {
         const text = kickText(d.content || '');
         addMsg({ name, color: d.sender?.identity?.color || '#53fc18', badge: '🟢', text, kind: 'real' });
         remember('real chat', `${name}: ${text}`); noteTopics(text);
-        if (!handleCommand(text, name) && chance(0.5)) queueBurst([pick([`@${name} welcome!!`, `@${name} o/`, `@${name} real one spotted`])], 7000);
+        if (!handleCommand(text, name) && smartLive()) smartWant(name + ', a real person, just wrote in chat');
+        else if (chance(0.5)) queueBurst([pick([`@${name} welcome!!`, `@${name} o/`, `@${name} real one spotted`])], 7000);
       }
     } catch {}
   };
@@ -1878,7 +1860,8 @@ $('#ytConnect').addEventListener('click', async () => {
             if (!text) continue;
             addMsg({ name, color: '#ff6b6b', badge: '🔴', text, kind: 'real' });
             remember('real chat', `${name}: ${text}`); noteTopics(text);
-            if (!handleCommand(text, name) && chance(0.45)) queueBurst([pick([`@${name} welcome!!`, `@${name} o/`])], 7000);
+            if (!handleCommand(text, name) && smartLive()) smartWant(name + ', a real person, just wrote in chat');
+            else if (chance(0.45)) queueBurst([pick([`@${name} welcome!!`, `@${name} o/`])], 7000);
           }
         }
         first = false;
@@ -1902,7 +1885,7 @@ setInterval(async () => {
       if (ev.action === 'raid') $('#raidBtn').click();
       else if (ev.action === 'hype') $('#hypeBtn').click();
       else if (ev.action === 'pause') $('#pauseChat').click();
-      else if (ev.action === 'moment') pushEvent(ev.moment || 'bigplay');
+      else if (ev.action === 'moment') pressMoment(ev.moment || 'bigplay');
       else if (ev.action === 'chant' && ev.text) { $('#chantText').value = ev.text; $('#chantBtn').click(); }
       else if (ev.action === 'say' && ev.text) { $('#streamerInput').value = ev.text; streamerSay(); }
     }
@@ -1968,7 +1951,7 @@ botSay = function (bot, text) {
   const typo = chance(0.015) ? makeTypo(text) : null; // slip, then correct it
   _botSayBase(bot, typo ? typo.text : text);
   if (typo) setTimeout(() => { if (!S.paused) _botSayBase(bot, '*' + typo.fix); }, rand(1500, 4000));
-  if (S.paused) return;
+  if (S.paused || smartLive()) return;
   if (chance(0.10)) { // someone replies to them, like real chat threads
     const other = pickBot();
     if (other !== bot) queueBurst([pick([
@@ -1985,13 +1968,13 @@ pushEvent = function (type, count) {
   _pushEventBase(type, count);
   if (['bigplay', 'win', 'funny'].includes(type)) {
     if (chance(0.65)) {
-      queueBurst(['CLIP IT', 'someone clip that rn', 'CLIP CLIP CLIP', 'that\'s going in the compilation'], 4000);
+      if (!smartLive()) queueBurst(['CLIP IT', 'someone clip that rn', 'CLIP CLIP CLIP', 'that\'s going in the compilation'], 4000);
       showAlert('🎬 Clip created!', pick(['"insane moment"', '"chat lost it"', '"frame perfect"', '"the play"']) + ' — clipped by chat');
     }
     if (chance(0.4)) {
       const seed = (S.scene.screenWords[0]) || contentWords(P().doing || '')[0] || topTopic()?.replace('the ', '') || type;
       const lore = coinLore(seed);
-      if (lore) queueBurst([`chat we're calling that ${lore} now`, `${lore} is officially canon`], 8000);
+      if (lore && !smartLive()) queueBurst([`chat we're calling that ${lore} now`, `${lore} is officially canon`], 8000);
     }
   }
 };
@@ -2018,7 +2001,7 @@ function renderQuestionQueue() {
   }));
 }
 setInterval(() => {
-  if (!S.live || S.paused) return;
+  if (!S.live || S.paused || smartLive()) return;
   if (chance(0.35) && S.questions.length < 5) {
     const bot = pickBot();
     const q = pick(BOT_QUESTIONS)();
@@ -2334,7 +2317,7 @@ function analyzeSound(level) {
   if (kind) {
     lastSoundEventAt = now;
     remember('event', 'loud');
-    queueBurst([pick(SOUND_LINES[kind]), pick(SOUND_LINES[kind]), pick(EMOTES)], 4500);
+    if (smartLive()) smartNote('loud'); else queueBurst([pick(SOUND_LINES[kind]), pick(SOUND_LINES[kind]), pick(EMOTES)], 4500);
     S.hype = clamp(S.hype + 0.3, 0, 3);
   }
   return kind;
@@ -2343,7 +2326,7 @@ function analyzeSound(level) {
 let faceState = { present: null, lastBox: null, stillSince: Date.now(), lastEventAt: 0 };
 async function facecamTick() {
   const toggle = $('#facecamEnabled');
-  if (!toggle || !toggle.checked || !S.live) return;
+  if (!toggle || !toggle.checked || !S.live || smartLive()) return;
   if (Date.now() - faceState.lastEventAt < 25000) return;
   let present = null, moved = 0;
   try {
@@ -2669,6 +2652,7 @@ botSay = function (bot, text) { _botSayStyled(bot, styleBySource(bot, text)); };
 /* memory panel: show what chat is working from */
 setInterval(() => {
   pruneMemory();
+  if (document.hidden) return;
   const topics = Object.entries(S.topics).sort((a, b) => b[1].count - a[1].count).slice(0, 4).map(([k]) => k);
   $('#memoryTopics').textContent = 'Topics: ' + (topics.length ? topics.join(' · ') : 'just getting started');
   const label = { event: 'happened', said: 'you said', question: 'you asked', saw: 'on screen', alert: 'alert', 'real chat': 'real chat' };
@@ -2678,6 +2662,7 @@ setInterval(() => {
 }, 3000);
 
 loadSettings();
+smartInit();
 applyTheme(S.theme);
 try { applyAvatar(localStorage.getItem('streamsim-avatar')); } catch {}
 syncChannelRow();

@@ -52,6 +52,7 @@
           <p>A small game with calm parts, fights and wins, so you can see how chat reacts.</p>
           <button id="demoStart" class="primary">Start demo game</button>
         </div>
+        <button id="smartInvite" hidden><b>Set up smart chat</b> so viewers react to your game and answer you. It's free.</button>
       </div>
     </div>
     <div id="alertBox" hidden></div>
@@ -123,7 +124,8 @@
   <section id="settings" aria-label="Settings" hidden>
     <nav class="ctlTabs" id="ctlTabs" aria-label="Settings sections">
       <h2>Settings</h2>
-      <button data-tab="audience" class="active">Audience</button>
+      <button data-tab="smart" class="active">Smart chat</button>
+      <button data-tab="audience">Audience</button>
       <button data-tab="you">You</button>
       <button data-tab="chat">Chat</button>
       <button data-tab="look">Look and sound</button>
@@ -131,6 +133,37 @@
       <button data-tab="data">Phone and backup</button>
     </nav>
     <div class="controls">
+      <div class="ctlCard" data-group="smart">
+        <h3>Smart chat</h3>
+        <p class="hint">Google's free AI watches your stream and plays the viewers. They react to your game, suggest things and answer you. It runs on Google's computers, so your game keeps your graphics card.</p>
+        <label for="aiKey" id="aiKeyLabel">Google key</label>
+        <div class="row"><input type="password" id="aiKey" autocomplete="off" placeholder="Paste it here"><a class="btn" id="aiKeyLink" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get a free key</a></div>
+        <p class="hint" id="aiKeyHelp">Sign in to Google, create an API key, copy it and paste it here. You only do this once.</p>
+        <label class="check"><input type="checkbox" id="aiEnabled"> <span>Use smart chat</span></label>
+        <p class="hint" id="aiStatus" role="status"></p>
+        <p class="hint" id="aiScene"></p>
+        <p class="hint" id="aiPrivacy">While you're live, pictures of your stream and what you say to chat are sent to Google. On the free plan Google may use them to improve its products, so keep private things off screen.</p>
+        <details class="small"><summary>Use a different AI</summary>
+          <label for="aiPreset">Service</label>
+          <select id="aiPreset">
+            <option value="gemini">Google, free</option>
+            <option value="ollama">Ollama on this PC</option>
+            <option value="lmstudio">LM Studio on this PC</option>
+            <option value="openai">OpenAI</option>
+            <option value="openrouter">OpenRouter</option>
+            <option value="custom">Another address</option>
+          </select>
+          <div id="aiAdvanced">
+            <p class="hint">An AI on this PC shares your graphics card with your game. It needs a model that can see pictures.</p>
+            <label for="aiEndpoint">Address</label>
+            <input type="text" id="aiEndpoint" value="https://generativelanguage.googleapis.com/v1beta/openai">
+            <label for="aiModel">Model</label>
+            <input type="text" id="aiModel" value="gemini-3.5-flash-lite">
+            <label for="aiInterval">Look every <b id="aiIntervalLabel">20s</b></label>
+            <input type="range" id="aiInterval" min="10" max="90" value="20">
+          </div>
+        </details>
+      </div>
       <div class="ctlCard" data-group="audience">
         <h3>How big and how busy</h3>
         <label for="viewerSlider">Viewers <b id="viewerTargetLabel">250</b></label>
@@ -211,7 +244,7 @@
         <label class="check"><input type="checkbox" id="familyFriendly" checked> <span>Keep it wholesome</span></label>
       </div>
       <div class="ctlCard" data-group="chat">
-        <h3>What chat remembers</h3>
+        <h3>What chat noticed</h3>
         <p class="hint" id="memoryTopics">Topics: just getting started</p>
         <ul id="memoryList" class="memoryList"></ul>
       </div>
@@ -275,30 +308,6 @@
         <p class="hint" id="ytStatus">The key is free from Google Cloud (YouTube Data API v3).</p>
 </details>
       </div>
-      <div class="ctlCard" data-group="connect"><details><summary>AI vision, optional</summary>
-        <p class="hint">Chat already reacts to motion, light, sound and your words. With a vision model it can see what's on screen. For a free local one, install <a href="https://ollama.com" target="_blank" rel="noopener">Ollama</a> and run <code>ollama pull moondream</code>.</p>
-        <label class="check"><input type="checkbox" id="aiEnabled"> <span>Let chat see my screen</span></label>
-        <label for="aiPreset">Service</label>
-        <select id="aiPreset">
-            <option value="ollama">Ollama (local, free)</option>
-            <option value="lmstudio">LM Studio (local, free)</option>
-            <option value="openai">OpenAI</option>
-            <option value="gemini">Google Gemini</option>
-            <option value="openrouter">OpenRouter</option>
-            <option value="custom">Custom endpoint</option>
-          </select>
-        <label for="aiEndpoint">Address</label>
-        <input type="text" id="aiEndpoint" value="http://localhost:11434/v1">
-        <label for="aiModel">Model</label>
-        <input type="text" id="aiModel" value="moondream">
-        <label for="aiKey">API key, not needed for local models</label>
-        <input type="password" id="aiKey">
-        <label for="aiInterval">Look every <b id="aiIntervalLabel">22s</b></label>
-        <input type="range" id="aiInterval" min="10" max="90" value="22">
-        <p class="hint" id="aiStatus">AI vision is off.</p>
-        <p class="hint" id="aiScene"></p>
-</details>
-      </div>
       <div class="ctlCard" data-group="data">
         <h3>Phone remote</h3>
         <div class="hint" id="mobileLink"></div>
@@ -353,6 +362,8 @@
 
 <script src="vendor/hls.min.js"></script>
 <script src="vendor/qrcode.js"></script>
+<script src="timers.js"></script>
+<script src="smart.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -1,23 +1,22 @@
 # StreamSim — your own audience
 
-![StreamSim banner](docs/banner.png?v=162-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
+![StreamSim banner](docs/banner.png?v=170-1798579388-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
 
-**Stream OBS into it. A simulated crowd watches, remembers the last 5 minutes, and chats like it means it.**
+**Stream OBS into it. A simulated crowd watches your game, suggests what to do next, and answers you.**
 
 StreamSim is a local program that gives you as many simulated viewers as you
 want, with a chat full of personalities who react to what's happening on
-stream, talk about you, share their hopes/wants/dreams, answer your
-questions, and remember what happened a few minutes ago. Practice streaming,
-test your overlay, rehearse a launch, or just enjoy the vibe — no account, no
-cloud, nothing posted anywhere.
+stream, talk about you, argue with each other and answer your questions.
+Practice streaming, test your overlay, rehearse a launch, or just enjoy the
+vibe. It's free and nothing is posted anywhere.
 
-![StreamSim chat in action](docs/demo.gif?v=162-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
+![StreamSim chat in action](docs/demo.gif?v=170-1798579388-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
 
-![StreamSim main window](docs/screenshot.png?v=162-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
+![StreamSim main window](docs/screenshot.png?v=170-1798579388-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
 
-![How StreamSim works](docs/how-it-works.png?v=162-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
+![How StreamSim works](docs/how-it-works.png?v=170-1798579388-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
 
-![New in v1.6.2](docs/v162.png?v=162-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
+![New in v1.7.0](docs/v170.png?v=170-1798579388-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
 
 Older versions are in the [changelog](CHANGELOG.md).
 
@@ -41,14 +40,14 @@ Chat is already filing in at http://localhost:8787.
 
 Docker works too: `docker compose up` (ports bound to localhost only).
 
-![Set up in 3 minutes](docs/setup.png?v=162-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
+![Set up in 3 minutes](docs/setup.png?v=170-1798579388-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
 
 ## Feed it your stream
 
 Pick a source on the first screen. Camera, screen and the demo game start in
 one click.
 
-![Choosing what to stream](docs/start.png?v=162-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885)
+![Choosing what to stream](docs/start.png?v=170-1798579388-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885)
 
 In OBS: **Settings → Stream**
 
@@ -69,21 +68,49 @@ Your stream, your chat, and six buttons. Press one and chat reacts as if they
 just saw it. **More** has the rest: polls, chat modes, redeems and chants.
 **Settings** covers everything you set once.
 
-![The StreamSim controls with More open](docs/controls.png?v=162-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749)
+![The StreamSim controls with More open](docs/controls.png?v=170-1798579388-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749)
 
 Shortcuts: `M` mic, `1` big play, `2` fail, `3` funny, `4` raid, `P` pause chat,
 `/` talk to chat.
 
+## Smart chat
+
+With smart chat on, Google's free AI watches your stream and plays the viewers:
+
+- They react to what is really on screen: the boss, the menu, your health bar.
+- Ask something out loud or in chat and several people answer, not all agreeing.
+- They suggest things, backseat, warn you, and are sometimes wrong.
+- The same dozen characters come back every stream, and talk to each other.
+
+**Set it up once:** open **Settings → Smart chat**, press **Get a free key**,
+sign in to Google, create an API key and paste it in.
+
+![Setting up smart chat](docs/smart-setup.png?v=170-1798579388)
+
+- **Your game keeps your PC.** The AI runs on Google's computers. StreamSim
+  looks at keyframes only and stops drawing its preview while a game covers it.
+- **Free limits.** Google's free plan allows a set number of requests a day.
+  StreamSim spreads them over about five hours of streaming and shows how many
+  you've used. If they run out, the built-in chat takes over until the next day.
+- **Privacy.** While you're live, pictures of your stream and what you say to
+  chat go to Google, who may use them to improve its products on the free plan.
+  Keep private things off screen.
+- **Another AI.** Ollama, LM Studio, OpenAI and OpenRouter work too, under
+  **Use a different AI**. One that runs on your PC shares the graphics card
+  with your game.
+
+Without it, a built-in chat runs entirely on your PC with no key or account.
+The rest of this page describes both.
+
 ## What the crowd does
 
-![Chat that actually watches](docs/memory.png?v=162-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
+![Chat that actually watches](docs/memory.png?v=170-1798579388-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
 
 - **Watches for real** — motion, scene changes, dark/bright moments, scene
   color, volume, how long you've been quiet or talking, and **local OCR that
   reads the words on your screen** so chat quotes your menus, scores, and
-  titles back at you. Most lines are anchored to the screen, your words, or
-  the last 5 minutes — not random filler.
-- **Remembers 5 minutes** — big plays, fails, what you said, your questions,
+  titles back at you.
+- **Remembers** — big plays, fails, what you said, your questions,
   current topics. Chat calls back to it: *"still thinking about that play a
   couple minutes ago."* A memory panel shows exactly what they're working from.
 - **Answers questions** — type in chat or ask out loud (mic listener).
@@ -102,11 +129,11 @@ Shortcuts: `M` mic, `1` big play, `2` fail, `3` funny, `4` raid, `P` pause chat,
 - **Scales** — viewer slider from 0 to ~200,000; chat speed and alerts scale
   with it. Chaos slider from wholesome to feral.
 
-![A crowd, not a chat generator](docs/crowd.png?v=162-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
+![A crowd, not a chat generator](docs/crowd.png?v=170-1798579388-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
 
 ## Practice tools
 
-![Practice like it is real](docs/tools.png?v=162-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
+![Practice like it is real](docs/tools.png?v=170-1798579388-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
 
 - **Starting-soon countdown** with the impatient waiting room and live surge.
 - **Troll drill** — a troll acts up so you can practice the ban hammer.
@@ -126,7 +153,7 @@ Shortcuts: `M` mic, `1` big play, `2` fail, `3` funny, `4` raid, `P` pause chat,
   **export & import** (your API key is never in the file), and a downloadable **OBS scene collection** with the
   overlay pre-wired.
 
-![Modes, games and real chat](docs/modes.png?v=162-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
+![Modes, games and real chat](docs/modes.png?v=170-1798579388-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
 
 ## Game packs, plugins & languages
 
@@ -140,7 +167,7 @@ install in-app and share via pull request — see [plugins/](plugins/).
 
 ## Mobile companion & desktop app
 
-![Phone remote and OBS dock](docs/remotes.png?v=162-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885)
+![Phone remote and OBS dock](docs/remotes.png?v=170-1798579388-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885)
 
 Start with `STREAMSIM_WEB_BIND=0.0.0.0` and the app shows a QR code: scan it
 and your phone becomes a chat + controls companion on your home Wi-Fi
@@ -154,7 +181,7 @@ Twitch, YouTube, Kick, Midnight, and Sunset themes re-skin the whole page, chat,
 overlay. Set your stream title above your name, upload a profile picture, and
 tell chat who you are and what your dream is — they'll root for you by name.
 
-![StreamSim themes](docs/themes.png?v=162-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
+![StreamSim themes](docs/themes.png?v=170-1798579388-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
 
 ## OBS overlay & dock
 
@@ -168,7 +195,7 @@ Transparent background, chat only, and a small simulated-chat label. Alerts,
 pins and the viewer count stay in the main window. There's also a compact control dock for
 OBS: `http://localhost:8787/dock.html` (Docks → Custom Browser Docks).
 
-![StreamSim overlay](docs/overlay.png?v=162-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
+![StreamSim overlay](docs/overlay.png?v=170-1798579388-1798447590-1798447223-1798446545-1798440848-1798436202-1798435923-1798435798-1798435749-1798434994-1798434885-1798433958-1798433777-1798433696-1798433653)
 
 ## Real chat, synced in
 
@@ -176,14 +203,6 @@ Connect your **Twitch**, **Kick**, or **YouTube** channel and real viewers'
 messages appear in StreamSim and the overlay, mixed with the simulated crowd,
 who greet real chatters by name. Read-only — no login for Twitch/Kick
 (YouTube needs a free Data API key), and StreamSim never posts back.
-
-## Optional AI brain
-
-Out of the box the crowd runs locally in your browser — no model, no key, no
-cloud. Point the AI brain at a vision model and bots actually *see* each
-frame, with the full 5-minute timeline as context. Free/local: install
-[Ollama](https://ollama.com) (`ollama pull moondream`) or LM Studio. Or bring
-an OpenAI / Gemini / OpenRouter key. You control how often it looks.
 
 ## Configuration
 

@@ -17,8 +17,10 @@ Thanks for helping make the fake crowd feel more real.
 
 - `server.js` — zero-dependency Node server: static UI, OBS RTMP ingest via
   ffmpeg (HLS preview + snapshot), overlay relay, AI proxy, Kick lookup.
-- `public/app.js` — the crowd: personas, 5-minute memory, chat engine,
-  sources (RTMP/camera/screen/demo), mic listener, AI brain, platform sync.
+- `public/app.js` — the crowd: personas, built-in chat engine,
+  sources (RTMP/camera/screen/demo), mic listener, platform sync.
+- `public/smart.js` — smart chat: the AI that watches the stream and writes the viewers.
+- `public/timers.js` — keeps chat moving while a game covers the window.
 - `public/overlay.html` — transparent OBS Browser Source.
 - `public/dock.html` — compact OBS dock with chat + controls.
 - `public/vendor/` — bundled libraries, so the app works offline.

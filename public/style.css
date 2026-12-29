@@ -183,3 +183,7 @@ dialog::backdrop { background: rgba(0,0,0,.7); }
   #closeSettings { top: 9px; right: 8px; } .controls { padding: 16px; } .ctlCard { max-width: none; }
 }
 @media (max-width: 480px) { .brand { font-size: 16px; } header:has(#liveBadge:not([hidden])) .brand { display: none; } }
+/* Smart chat */
+details.small > summary { font-size: 14px; font-weight: 600; margin-top: 10px; }
+#smartInvite { display: block; width: 100%; margin-top: 18px; text-align: left; font-weight: 400; }
+#smartInvite[hidden] { display: none; }

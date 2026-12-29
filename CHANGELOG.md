@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.7.0
+
+![New in v1.7.0](docs/v170.png)
+
+**Highlights**
+- **Smart chat**: Google's free AI watches your stream and plays the viewers. They react to your game, suggest things and backseat.
+- **Real answers**: Ask chat something out loud or in text. Several viewers answer, and they don't all agree.
+- **Lighter on your PC**: The part that listens to OBS uses about a quarter of the CPU it did, and the preview pauses while a game covers it.
+- **Chat keeps moving in-game**: Covering the window with a fullscreen game no longer slows chat, the overlay or the dock down.
+
+**Changed**
+- Smart chat has its own page in Settings and one key to paste. Ollama, LM Studio, OpenAI and OpenRouter are under "Use a different AI".
+- When the free allowance runs out or the AI can't answer, the built-in chat fills in by itself.
+- Changing AI service clears the key, so it's never sent to a different company.
+- Reading words on screen runs half as often, and not at all while smart chat is on.
+
 ## v1.6.2
 
 ![New in v1.6.2](docs/v162.png)

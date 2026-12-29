@@ -64,8 +64,8 @@ def banner():
     d.text(((1280-d.textlength(t,font=f))/2,120),t,font=f,fill=WH)
     t='your own audience'; f=font(44,False)
     d.text(((1280-d.textlength(t,font=f))/2,268),t,font=f,fill=(191,148,255))
-    for i,line in enumerate(['Stream OBS into it. A simulated crowd watches, remembers',
-                             'the last 5 minutes, and chats like it means it.']):
+    for i,line in enumerate(['Stream OBS into it. A simulated crowd watches your game,',
+                             'suggests what to do next, and answers you.']):
         f=font(27,False); d.text(((1280-d.textlength(line,font=f))/2,352+i*38),line,font=f,fill=WH)
     chips=[('Twitch',PUR),('YouTube',RD),('Kick',GR),('Midnight',CY),('Sunset','#ff7a45')]
     widths=[d.textlength(c,font=font(22))+64 for c,_ in chips]
@@ -79,8 +79,8 @@ def banner():
 def how():
     im,d=canvas(); y0=title(d,'How StreamSim works','Your stream goes in. A crowd that watches it comes out.')
     steps=[('1 · OBS','Stream to localhost RTMP, key: stream',PUR),
-           ('2 · StreamSim','Watches motion, light, color, screen text, mic',CY),
-           ('3 · The crowd','220+ regulars react, remember, ask questions',PK),
+           ('2 · StreamSim','Looks at your screen and hears your mic',CY),
+           ('3 · The crowd','React, suggest, argue and answer you',PK),
            ('4 · OBS overlay','Chat only on your scene, small simulated label',GR)]
     w=(1280-128-3*44)//4
     for i,(h,b,acc) in enumerate(steps):
@@ -90,9 +90,9 @@ def how():
             ax=x+w+10; ay=y0+110
             d.polygon([(ax,ay),(ax,ay+30),(ax+24,ay+15)],fill=CY)
     yy=y0+300
-    head='No account. No API key. Everything runs on your PC.'
+    head='Free, and light enough to play games next to.'
     d.text((64,yy),head,font=fit_font(d,head,1152,32),fill=WH)
-    for line in wrap_px(d,'Optional: add a local AI vision model (Ollama) and the crowd literally sees each frame.',font(24,False),1152):
+    for line in wrap_px(d,"Smart chat uses Google's free AI, on Google's computers. Without it, a built-in chat runs on your PC.",font(24,False),1152):
         yy+=48; d.text((64,yy),line,font=font(24,False),fill=MU)
     save(im,'how-it-works.png')
 
@@ -115,10 +115,10 @@ def main():
         ('1 · Download','Grab the zip from Releases, unzip anywhere, run start.bat (Windows) or start.sh (Mac/Linux). On Windows, Node and ffmpeg install themselves privately.',PUR),
         ('2 · Point OBS at it','OBS Settings, Stream, Custom: server rtmp://localhost:1935/live, key stream. Or use Virtual Camera, screen share, or the built-in demo scene.',CY),
         ('3 · Go live','Pick a theme, set your viewer count, name your stream. Add the overlay URL as an OBS Browser Source and practice like it is real.',GR)])
-    grid('memory.png','Chat that actually watches','Anchored to your screen and your words, not random filler.',[
-        ('Reads the screen','Local OCR picks up menus, scores and titles. Chat quotes what is literally on screen: "wait it says BOSS FIGHT - PHASE 2".',CY),
-        ('Hears you','Mic speech becomes memory. Say "I want to finish the Civic" and chat brings it back up minutes later.',PK),
-        ('5-minute memory','Events, streaks, topics and questions expire after 5 minutes, so callbacks always feel current.',PUR),
+    grid('memory.png','Chat that actually watches','It reacts to your game and answers what you ask.',[
+        ('Sees your game','Smart chat looks at the picture itself: the boss, the menu, your health bar, the door you walked past.',CY),
+        ('Answers you','Ask out loud or type it. Several viewers answer, with reasons, and they do not all agree.',PK),
+        ('Backseats you','Viewers suggest the next move, warn you and argue about it. Sometimes they are wrong.',PUR),
         ('Channel lore','Big moments get named by chat and become running jokes that persist between streams.',OR)],cols=2)
     grid('crowd.png','A crowd, not a chat generator','Lulls, surges, regulars, and names like real people pick.',[
         ('Breathing chat','Quiet stretches, sudden surges, thread replies, typo corrections, first-time chatters, clip-it moments.',PUR),

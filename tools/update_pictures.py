@@ -46,6 +46,10 @@ def capture():
             page.goto(URL)
             page.wait_for_timeout(1500)
             save(shot(page), 'start.png')
+            page.click('#smartInvite')
+            page.wait_for_timeout(300)
+            save(shot(page).crop((0, 45, 1080, 520)), 'smart-setup.png')
+            page.keyboard.press('Escape')
 
             page.evaluate('setTarget(1200)')
             token = page.evaluate("fetch('/api/control-token').then((r) => r.json()).then((d) => d.token)")

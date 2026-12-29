@@ -32,7 +32,7 @@ global.Event = class { constructor(t) { this.type = t; } };
 global.URL.createObjectURL = () => '';
 global.Blob = class {};
 global.FileReader = class {};
-let src = fs.readFileSync(__dirname + '/../public/app.js', 'utf8');
+let src = fs.readFileSync(__dirname + '/../public/smart.js', 'utf8').replace("'use strict';", '') + fs.readFileSync(__dirname + '/../public/app.js', 'utf8');
 src += `
 ;(function test() {
   const assert = (cond, msg) => { if (!cond) { console.error('FAIL:', msg); process.exit(1); } console.log('ok:', msg); };
@@ -47,7 +47,7 @@ src += `
     const line = contextLine(pickBot());
     if (/ago|still|remember|Civic|car|dream|fail|rough|comeback|arc/i.test(line)) sawCallback = true;
   }
-  assert(sawCallback, 'context lines call back to last 5 minutes');
+  assert(sawCallback, 'context lines call back to recent moments');
   console.log('sample context:', contextLine(pickBot()));
   burstQueue.length = 0;
   answerQuestion('chat did you see that play?');
@@ -59,7 +59,7 @@ src += `
   console.log('sample answers:', burstQueue.slice(0, 4).map(b => b.text).join(' | '));
   S.memory.push({ at: Date.now() - 6 * 60 * 1000, kind: 'said', text: 'ancient history' });
   pruneMemory();
-  assert(!S.memory.some(m => m.text === 'ancient history'), 'memory older than 5 min expires');
+  assert(!S.memory.some(m => m.text === 'ancient history'), 'old memory expires');
   assert(memorySummary().includes('said'), 'memory summary for AI prompt');
   const names = bots.slice(0, 120).map((b) => b.name);
   const lower = names.filter((n) => n === n.toLowerCase()).length;
@@ -153,6 +153,33 @@ src += `
   S.target = 0; S.viewers = 0;
   assert(kickText('nice [emote:37226:KEKW] gg') === 'nice KEKW gg', 'kick emotes show as names');
   assert(readable('#b22222') !== '#b22222' && readable('#ffd700') === '#ffd700', 'dark names are lifted, bright ones left alone');
+
+  // Smart chat
+  const p1 = parseSmart('Sure! {"scene":"fighting a boss","chat":[["a","dodge \\\\"left\\\\" now"],["b","he has 20 hp"],["c","cut o');
+  assert(p1.scene === 'fighting a boss' && p1.chat.length === 2 && p1.chat[0][1] === 'dodge "left" now', 'half-finished AI answers still give chat');
+  $('#aiPreset').value = 'gemini'; $('#aiKey').value = 'k'; $('#aiEndpoint').value = 'https://x'; $('#aiEnabled').checked = true;
+  S.live = true; S.viewers = 250; AI.downUntil = 0; AI.keyProblem = '';
+  assert(smartLive(), 'smart chat takes over when live with a key');
+  AI.usage = { day: pacificDay(), used: {}, out: {} }; S.liveSince = Date.now();
+  const perStream = 5 * 3600e3 / smartGap();
+  assert(perStream > 600 && perStream < 1000, 'free looks last a 5 hour stream: ' + Math.round(perStream));
+  smartError(429, '[{"error":{"message":"quota","details":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}}]', GOOGLE_FREE[0].model, true);
+  assert(pickModel() === GOOGLE_FREE[1].model, 'second free model takes over when the first runs out');
+  smartError(429, '{"error":{"message":"Please retry in 20s"}}', GOOGLE_FREE[1].model, true);
+  assert(pickModel() === '', 'waits when asked to slow down');
+  smartPause(); assert(!smartLive() && AI.downUntil - Date.now() < 21000, 'built-in chat fills in during the wait');
+  AI.skip = {}; AI.downUntil = 0; AI.usage.out = {};
+  smartError(400, '{"error":{"message":"API key not valid. Please pass a valid API key."}}', GOOGLE_FREE[0].model, true);
+  assert(!smartReady() && /key/.test(AI.keyProblem), 'a wrong key says so and stops asking');
+  AI.keyProblem = ''; burstQueue.length = 0;
+  onStreamerSpeech('which way should I go?');
+  assert(AI.want.question && AI.want.urgent && !burstQueue.length, 'spoken questions go to the AI, not canned answers');
+  smartCast();
+  const sp = smartPrompt(AI.want, 6, 2);
+  assert(sp.user.includes('which way should I go?') && sp.user.includes(AI.cast[0].bot.name) && !/5 minutes/.test(sp.system + sp.user), 'the AI gets the question and the cast');
+  AI.queue = []; smartPlay([[AI.cast[0].bot.name, 'left, the right side is a dead end'], [AI.cast[1].bot.name, 'left, the right side is a dead end'], [nm(), 'fake streamer line'], [AI.cast[2].bot.name, 'nah go right']], 20000, AI.want);
+  assert(AI.queue.length === 2 && AI.queue[0].at - Date.now() < 1500 && AI.queue[1].at > AI.queue[0].at, 'answers start fast, in order, no repeats, never as the streamer');
+  AI.want = null; S.live = false; $('#aiEnabled').checked = false;
   console.log('ALL TESTS PASSED');
   process.exit(0);
 })();`;
