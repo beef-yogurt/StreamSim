@@ -138,7 +138,11 @@
         <p class="hint">Google's free AI watches your stream and plays the viewers. They react to your game, suggest things and answer you. It runs on Google's computers, so your game keeps your graphics card.</p>
         <label for="aiKey" id="aiKeyLabel">Google key</label>
         <div class="row"><input type="password" id="aiKey" autocomplete="off" placeholder="Paste it here"><a class="btn" id="aiKeyLink" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get a free key</a></div>
-        <p class="hint" id="aiKeyHelp">Sign in to Google, create an API key, copy it and paste it here. You only do this once.</p>
+        <ol class="hint" id="aiKeyHelp">
+          <li>Go to <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> and sign in to Google.</li>
+          <li>Create an API key and copy it.</li>
+          <li>Paste it in the box above. You only do this once.</li>
+        </ol>
         <label class="check"><input type="checkbox" id="aiEnabled"> <span>Use smart chat</span></label>
         <p class="hint" id="aiStatus" role="status"></p>
         <p class="hint" id="aiScene"></p>

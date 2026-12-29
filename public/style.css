@@ -187,3 +187,4 @@ dialog::backdrop { background: rgba(0,0,0,.7); }
 details.small > summary { font-size: 14px; font-weight: 600; margin-top: 10px; }
 #smartInvite { display: block; width: 100%; margin-top: 18px; text-align: left; font-weight: 400; }
 #smartInvite[hidden] { display: none; }
+#aiKeyHelp { padding-left: 20px; } #aiKeyHelp[hidden] { display: none; } #aiKeyHelp a { color: var(--text); font-weight: 600; } #aiKeyLink { flex: none; }
